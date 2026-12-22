@@ -7,7 +7,7 @@
 简体中文 | [English](README.en.md)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Release](https://img.shields.io/badge/release-v1.0.1-5b8cff.svg)](CHANGELOG.md)
+[![Release](https://img.shields.io/badge/release-v1.0.2-5b8cff.svg)](CHANGELOG.md)
 [![Website](https://img.shields.io/badge/website-中文%20%7C%20English-9b7cff.svg)](https://z2irim.github.io/DshLink/zh.html)
 
 DeepSeek Harness 的远程移动端访问插件。通过 TLS 为手机和其他浏览器提供完整的移动端 Web 客户端，支持独立用户、角色权限、实时会话、审批/提问转发，以及 **Cloudflare Tunnel + 蜜罐 + 5 分钟设备授权 + mTLS / WebCrypto 双模式**安全模型。
@@ -15,7 +15,7 @@ DeepSeek Harness 的远程移动端访问插件。通过 TLS 为手机和其他�
 - 项目主页（中文）：<https://z2irim.github.io/DshLink/zh.html>
 - Project page (English): <https://z2irim.github.io/DshLink/>
 - 仓库：<https://github.com/Z2IRIM/DshLink>
-- 当前版本：v1.0.1（[发布说明](CHANGELOG.md)）
+- 当前版本：v1.0.2（[发布说明](CHANGELOG.md)）
 
 - 局域网模式：私有 IPv4 + TLS + 用户登录；设置卡片提供“公网访问”开关，关闭时仅局域网可用，无需配置域名、DNS 或 Cloudflare。
 - 公网模式：打开开关后显示公网配置引导，按步骤配置域名、Cloudflare DNS、Tunnel 与证书；通过 Cloudflare Tunnel 出站打洞，无需公网 IP 或端口转发。
@@ -31,6 +31,7 @@ DeepSeek Harness 的远程移动端访问插件。通过 TLS 为手机和其他�
 - 工作区管理（移动端侧边栏）：会话列表按 DSH 工作区分组（可折叠/展开），每组提供“＋ 在此工作区新建对话”和“⋯ 重命名 / 删除”菜单；侧边栏顶部搜索行内是紧凑的“新建对话”和“新建工作区”图标按钮（新建工作区按主机目录绝对路径登记）。全部走 DSH `workspaceController`，变更经工作区/会话投影控制流实时同步到两端；只读账户只能查看。
 - 文件引用（移动端）：助手回复及预览中的 Markdown 文件引用（相对路径、工作区内绝对路径、`file://`、`<带空格路径>`、`%20` 编码、`#L12` / `#L12-L20` 或 `:12` 行号）会渲染为可点击超链接；点击后打开与附件一致的预览弹层（文本/代码、Markdown、HTML、图片、PDF、Office，含行号定位与下载）。引用解析通过 `GET /m/api/sessions/:id/reference`、`reference-file`、`reference-office` 完成，仅允许当前会话工作区内的真实文件，超出工作区、目录、缺失或过大的引用会被拒绝。
 - 文档预览（移动端）：Word（doc/docx）、Excel（xls/xlsx）、PowerPoint（ppt/pptx）和 PDF 由 Host `officeKit` 按页渲染为 PNG，通过 `GET /m/api/sessions/:id/document-page`（附件）与 `reference-document-page`（工作区引用）逐页懒加载，不依赖移动浏览器内嵌 PDF 查看器；Excel 先转换为 PDF 再逐页栅格化，页数、页面尺寸和表格工作表名称随响应头返回。预览层显示页码、加载占位与失败重试，滚动到可视区域附近才渲染后续页；点击右上角仍可下载原文件。若 Host 未提供图像渲染能力，PDF/Office 会回退到原有 iframe 预览。文本/源码与 Office 转换结果在加载时显示百分比进度条；响应大小未知或 Office 转换阶段显示不定进度条；不显示容易出错的已读取/总大小数值。HTML/PDF iframe 在打开前显示不定进度遮罩，读取完成后自动消失。关闭预览会中止正在进行的读取并释放已生成的页面图片。
+- 压缩包预览（移动端）：附件和工作区引用中的 ZIP（store/deflate）、TAR、TAR.GZ/TGZ 与单文件 GZ 通过 `GET /m/api/sessions/:id/archive`、`archive-entry`、`archive-page` 解析和按需解压（统一接受附件参数或 `path` 工作区引用）。列表显示格式、条目数、解压后大小、每个条目的路径/大小/时间以及目录、加密和不支持的压缩方式标记；点击文本、Markdown、HTML、图片、PDF、Office 条目可在同一弹层内继续预览（PDF/Office 同样按页渲染），顶部「返回」回到压缩包列表，也可单独下载条目或原压缩包。所有解压仅在内存中完成，不把压缩包内路径写入磁盘；限制源文件 50 MB、最多列出 2000 个条目、单条目 50 MB，拒绝路径穿越、加密条目和异常压缩包。7Z/RAR/TAR.BZ2/TAR.XZ/TAR.ZST 会显示暂不支持并保留下载入口。
 - 改动差异（移动端）：每个结束的轮次按 DSH `workspace/changes` 事件展示「已编辑 N 个文件」汇总卡（总计与逐文件 +新增/-删除，默认显示 4 个文件并可展开全部，单文件直接显示「已编辑 文件名」）；点击卡片或文件行打开全屏 unified diff，显示 hunk 头、旧/新行号与增删配色，支持新建/删除/未变化/二进制/过大/粗粒度差异提示、5000 行渲染上限与上一个/下一个文件切换。汇总和差异通过 `GET /m/api/sessions/:id/changes-summary`、`changes-diff` 代理 Host 的 `workspaceChanges` 服务，与 DSH 桌面端使用同一份改动数据。
 - 权限请求与审批同步（移动端）：只要任意 Remote 页面在线就保持 Gateway `$events` 审批桥，转发 `approval/request`（工具越权/沙箱升级）与 `user-questions/request`；桥接重连时会撤销旧卡片，再由 Host 重发仍处于挂起状态的请求，避免漏掉或残留审批。请求会广播给所有已登录 Remote 用户并显示在“等待审批/批准”卡片中，只读账户只可查看、按钮禁用，操作员可选择允许一次/拒绝/交给桌面；侧边栏会话条目会显示「待审批」或「待回答」标记。
 

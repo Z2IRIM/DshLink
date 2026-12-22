@@ -2,6 +2,12 @@
 
 All notable changes to DshLink are documented in this file.
 
+## [1.0.2] — 2026-12-22
+
+### Added
+
+- Mobile archive previews for ZIP (store/deflate), TAR, TAR.GZ/TGZ and single-file GZ. `archive`, `archive-entry` and `archive-page` endpoints list entries from attachments or workspace references, extract one entry in memory on demand, and render nested Office/PDF entries through `officeKit`. The client shows entry metadata and opens text/Markdown/HTML/image/PDF/Office entries with a Return button plus per-entry and whole-archive downloads; unsupported or encrypted entries stay download-only with a clear notice.
+
 ## [1.0.1] — 2026-12-22
 
 ### Added
@@ -37,5 +43,6 @@ First public release. DshLink is released under the MIT License by Z2IRIM and De
 
 - Chinese README, Cloudflare / Tunnel / WAF guide, workspace isolation guide, and a bilingual static landing page in `docs/`.
 
+[1.0.2]: https://github.com/Z2IRIM/DshLink/releases/tag/v1.0.2
 [1.0.1]: https://github.com/Z2IRIM/DshLink/releases/tag/v1.0.1
 [1.0.0]: https://github.com/Z2IRIM/DshLink/releases/tag/v1.0.0

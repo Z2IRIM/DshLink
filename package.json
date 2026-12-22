@@ -1,6 +1,6 @@
 {
   "name": "dshlink",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "author": "Z2IRIM and DeepSeek",
   "license": "MIT",
   "repository": {
@@ -38,6 +38,7 @@
   "files": [
     "LICENSE",
     "index.js",
+    "archive-preview.js",
     "isolation.js",
     "device-auth.js",
     "tunnel.js",

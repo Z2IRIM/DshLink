@@ -960,6 +960,54 @@ html.image-preview-open, html.image-preview-open body { overflow: hidden; }
   margin-top: 6px; text-align: center; font-size: 11px; color: var(--text-tertiary);
   font-variant-numeric: tabular-nums;
 }
+.archive-view { display: flex; flex-direction: column; gap: 10px; }
+.archive-summary {
+  padding: 9px 12px; border: 1px solid var(--border-l1); border-radius: 10px;
+  background: var(--bg-layer1); color: var(--text-secondary); font-size: 12px; line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.archive-list {
+  display: flex; flex-direction: column; overflow: hidden;
+  border: 1px solid var(--border-l1); border-radius: 12px; background: var(--bg-layer1);
+}
+.archive-entry {
+  display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 9px 10px 9px 12px;
+  border-bottom: 1px solid var(--border-l1);
+}
+.archive-entry:last-child { border-bottom: 0; }
+.archive-entry-badge {
+  flex: none; width: 40px; height: 40px; display: grid; place-items: center;
+  border-radius: 10px; background: var(--bg-layer3); color: var(--text-secondary);
+  font-size: 10px; font-weight: 700; letter-spacing: .02em; line-height: 1;
+}
+.archive-entry.dir .archive-entry-badge { background: var(--accent-soft); color: var(--accent); }
+.archive-entry-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.archive-entry-open {
+  min-height: 0; padding: 0; border: 0; background: transparent; color: inherit;
+  font: inherit; text-align: left; cursor: pointer; touch-action: manipulation;
+}
+.archive-entry-open:active { opacity: .68; }
+.archive-entry-path {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--text-primary); font-size: 13px;
+}
+.archive-entry-meta {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--text-tertiary); font-size: 11px; font-variant-numeric: tabular-nums;
+}
+.archive-entry-download {
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  min-width: 46px; min-height: 32px; padding: 0 9px; border: 1px solid var(--border-l1);
+  border-radius: 999px; background: var(--bg-layer2); color: var(--text-secondary);
+  font-size: 11px; text-decoration: none; touch-action: manipulation;
+}
+.archive-entry-download:active { transform: scale(.94); }
+.archive-entry-image-wrap { display: flex; align-items: center; justify-content: center; padding: 4px; }
+.archive-entry-image {
+  display: block; max-width: 100%; height: auto; border: 1px solid var(--border-l2);
+  border-radius: 10px; background: #fff;
+}
+.archive-error .file-preview-btn { margin-top: 12px; }
 
 /* Turn change summary card, mirroring DSH's deliverables card. */
 .changes-card {

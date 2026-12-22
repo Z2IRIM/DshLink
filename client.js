@@ -419,7 +419,7 @@ window.__ModuleLoader__.load({
     const MAX_CUSTOM_AVATAR_BYTES = 2 * 1024 * 1024
     const DEFAULT_ASSISTANT_NAME = 'DeepSeek'
     const MAX_ASSISTANT_NAME_LENGTH = 24
-    const DSHLINK_VERSION = '1.0.1'
+    const DSHLINK_VERSION = '1.0.2'
     const DSHLINK_REPO_URL = 'https://github.com/Z2IRIM/DshLink'
 
     function dynamicAvatarTag() {

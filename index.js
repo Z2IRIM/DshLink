@@ -36,6 +36,14 @@ import { fileURLToPath } from 'node:url'
 import { createDeviceAuth } from './device-auth.js'
 import { createCloudflareTunnelManager } from './tunnel.js'
 import {
+  ARCHIVE_MAX_ENTRIES,
+  ARCHIVE_MAX_ENTRY_BYTES,
+  ArchiveError,
+  archiveFormatOf,
+  extractArchiveEntry,
+  inspectArchive,
+} from './archive-preview.js'
+import {
   createIsolationStore,
   createRuntimeToken,
   createWorkspaceId,
@@ -181,6 +189,9 @@ const MAX_DOCUMENT_PAGE_PIXELS = 12_000_000
 const MAX_DOCUMENT_PAGE_DIMENSION = 4096
 const MAX_DOCUMENT_PAGE_BYTES = 16 * 1024 * 1024
 const DOCUMENT_PAGE_DPI = 144
+const MAX_ARCHIVE_FILE_BYTES = 50 * 1024 * 1024
+const ARCHIVE_CACHE_MAX_ENTRIES = 2
+const ARCHIVE_CACHE_MAX_BYTES = 64 * 1024 * 1024
 const FILE_IMAGE_TYPES = new Map([
   ['png', 'image/png'], ['jpg', 'image/jpeg'], ['jpeg', 'image/jpeg'], ['webp', 'image/webp'],
   ['gif', 'image/gif'], ['svg', 'image/svg+xml'], ['bmp', 'image/bmp'], ['ico', 'image/x-icon'],
@@ -5236,6 +5247,258 @@ Write-Output 'ok'`
     }
   }
 
+  const archiveCache = new Map()
+  let archiveCacheBytes = 0
+
+  function archiveErrorStatus(error) {
+    if (Number.isInteger(error?.status) && error.status >= 400 && error.status <= 599) return error.status
+    switch (error?.code) {
+      case 'too-large':
+      case 'input-too-large':
+      case 'output-too-large':
+        return 413
+      case 'unsupported-format':
+      case 'unsupported-method':
+        return 415
+      case 'encrypted':
+        return 422
+      case 'not-found':
+        return 404
+      case 'invalid-archive':
+      case 'invalid-request':
+        return 400
+      default:
+        return 500
+    }
+  }
+
+  function sendArchiveError(res, error) {
+    if (res.writableEnded) return
+    const code = typeof error?.code === 'string' ? error.code : ''
+    sendJson(res, archiveErrorStatus(error), {
+      error: error?.message ?? '压缩包预览失败',
+      ...(code === '' ? {} : { code }),
+    })
+  }
+
+  function archiveCacheGet(key) {
+    const item = archiveCache.get(key)
+    if (!item) return null
+    archiveCache.delete(key)
+    archiveCache.set(key, item)
+    return item.archive
+  }
+
+  function archiveCacheSet(key, archive) {
+    const bytes = archive?.buffer?.byteLength ?? 0
+    if (bytes > ARCHIVE_CACHE_MAX_BYTES / ARCHIVE_CACHE_MAX_ENTRIES) return
+    const previous = archiveCache.get(key)
+    if (previous) {
+      archiveCache.delete(key)
+      archiveCacheBytes -= previous.bytes
+    }
+    archiveCache.set(key, { archive, bytes })
+    archiveCacheBytes += bytes
+    while (archiveCache.size > ARCHIVE_CACHE_MAX_ENTRIES || archiveCacheBytes > ARCHIVE_CACHE_MAX_BYTES) {
+      const oldest = archiveCache.keys().next().value
+      if (oldest === undefined) break
+      const item = archiveCache.get(oldest)
+      archiveCache.delete(oldest)
+      archiveCacheBytes -= item?.bytes ?? 0
+    }
+    if (archiveCacheBytes < 0) archiveCacheBytes = 0
+  }
+
+  function archiveEntryIndex(raw) {
+    if (raw === null || !/^\d{1,7}$/u.test(raw)) return null
+    const value = Number(raw)
+    return Number.isSafeInteger(value) ? value : null
+  }
+
+  async function resolveArchiveSource(sessionId, url) {
+    if (url.searchParams.has('path')) {
+      const info = await resolveSessionReference(sessionId, url.searchParams.get('path'))
+      const format = archiveFormatOf(info.name)
+      if (format === null) throw clientError(400, 'unsupported archive file reference')
+      if (info.stat.size > MAX_ARCHIVE_FILE_BYTES) {
+        throw clientError(413, `压缩包超过 ${Math.round(MAX_ARCHIVE_FILE_BYTES / 1024 / 1024)} MB，无法在远程端预览`)
+      }
+      const version = `${info.stat.size}|${Math.trunc(info.stat.mtimeMs)}`
+      const key = `lan-remote:archive-ref:${createHash('sha256').update(info.filePath).digest('hex').slice(0, 24)}`
+      return {
+        name: info.name, format, bytes: info.stat.size, key, version,
+        readBytes: async (signal, maxBytes) => {
+          if (info.stat.size > maxBytes) throw clientError(413, '压缩包超过读取大小限制')
+          const bytes = await fsp.readFile(info.filePath, { signal })
+          if (bytes.byteLength > maxBytes) throw clientError(413, '压缩包超过读取大小限制')
+          return bytes
+        },
+      }
+    }
+    const attachmentId = url.searchParams.get('id') ?? ''
+    const name = url.searchParams.get('name') ?? ''
+    const bytes = Number(url.searchParams.get('bytes'))
+    const format = archiveFormatOf(name)
+    if (attachmentId === '' || name === '' || !Number.isInteger(bytes) || bytes <= 0 || format === null) {
+      throw clientError(400, 'invalid archive reference')
+    }
+    if (bytes > MAX_ARCHIVE_FILE_BYTES) {
+      throw clientError(413, `压缩包超过 ${Math.round(MAX_ARCHIVE_FILE_BYTES / 1024 / 1024)} MB，无法在远程端预览`)
+    }
+    const store = ctx.get('attachments')
+    if (store === undefined) throw clientError(501, '文件存储不可用')
+    const ref = { attachmentId, name, bytes }
+    const version = `${attachmentId}|${name}|${bytes}`
+    const key = `lan-remote:archive:${version}`
+    return {
+      name, format, bytes, key, version,
+      readBytes: async (signal, maxBytes) => {
+        const chunks = []
+        let total = 0
+        for await (const chunk of store.readFileStream(ref, signal)) {
+          total += chunk.byteLength
+          if (total > maxBytes) throw clientError(413, '压缩包超过读取大小限制')
+          chunks.push(Buffer.from(chunk))
+        }
+        return Buffer.concat(chunks)
+      },
+    }
+  }
+
+  async function loadArchive(source, signal) {
+    const cacheKey = `${source.key}|${source.version}`
+    const cached = archiveCacheGet(cacheKey)
+    if (cached) return cached
+    const bytes = await source.readBytes(signal, MAX_ARCHIVE_FILE_BYTES)
+    let archive
+    try {
+      archive = inspectArchive(bytes, source.format, {
+        maxEntries: ARCHIVE_MAX_ENTRIES,
+        sourceName: source.name,
+      })
+    } catch (error) {
+      if (error instanceof ArchiveError) throw error
+      throw new ArchiveError('invalid-archive', '压缩包解析失败')
+    }
+    archiveCacheSet(cacheKey, archive)
+    return archive
+  }
+
+  function publicArchiveEntry(entry) {
+    return {
+      index: entry.index,
+      path: entry.path,
+      name: entry.name,
+      dir: entry.dir === true,
+      size: Number.isFinite(entry.size) && entry.size >= 0 ? entry.size : 0,
+      compressedSize: Number.isFinite(entry.compressedSize) && entry.compressedSize >= 0 ? entry.compressedSize : null,
+      mtime: Number.isFinite(entry.mtime) ? entry.mtime : null,
+      encrypted: entry.encrypted === true,
+      unsupportedCompression: entry.unsupportedCompression === true,
+      link: entry.link === true,
+    }
+  }
+
+  function findArchiveEntry(archive, index) {
+    return archive.entries.find((entry) => entry.index === index)
+  }
+
+  async function sessionArchive(req, res, sessionId, url) {
+    const ac = new AbortController()
+    res.on('close', () => { if (!res.writableEnded) ac.abort() })
+    try {
+      const source = await resolveArchiveSource(sessionId, url)
+      const archive = await loadArchive(source, ac.signal)
+      if (ac.signal.aborted || res.writableEnded) return
+      const entries = archive.entries.map(publicArchiveEntry)
+      return sendJson(res, 200, {
+        name: source.name,
+        format: archive.format,
+        bytes: source.bytes,
+        entryCount: entries.length,
+        totalEntries: Number.isInteger(archive.totalEntries) ? archive.totalEntries : entries.length,
+        totalSize: Number.isFinite(archive.totalSize) ? archive.totalSize : 0,
+        truncated: archive.truncated === true,
+        entries,
+      })
+    } catch (error) {
+      if (ac.signal.aborted || res.writableEnded) return
+      sendArchiveError(res, error)
+    }
+  }
+
+  async function sessionArchiveEntry(req, res, sessionId, url) {
+    const index = archiveEntryIndex(url.searchParams.get('index'))
+    if (index === null) return sendJson(res, 400, { error: '无效的压缩包条目编号' })
+    const ac = new AbortController()
+    res.on('close', () => { if (!res.writableEnded) ac.abort() })
+    try {
+      const source = await resolveArchiveSource(sessionId, url)
+      const archive = await loadArchive(source, ac.signal)
+      if (ac.signal.aborted || res.writableEnded) return
+      const entry = findArchiveEntry(archive, index)
+      if (!entry) return sendJson(res, 404, { error: '压缩包条目不存在' })
+      if (entry.dir || entry.link) return sendJson(res, 400, { error: '该条目无法预览' })
+      const data = extractArchiveEntry(archive, index, { maxBytes: ARCHIVE_MAX_ENTRY_BYTES })
+      if (ac.signal.aborted || res.writableEnded) return
+      const mediaType = fileMimeType(entry.path)
+      const headers = {
+        'content-type': mediaType,
+        'content-length': data.byteLength,
+        'cache-control': 'private, no-store',
+        'x-content-type-options': 'nosniff',
+      }
+      if (mediaType === 'text/html; charset=utf-8' || mediaType === 'image/svg+xml') {
+        headers['content-security-policy'] = 'sandbox'
+      }
+      res.writeHead(200, headers)
+      res.end(data)
+    } catch (error) {
+      if (ac.signal.aborted || res.writableEnded) return
+      sendArchiveError(res, error)
+    }
+  }
+
+  async function sessionArchivePage(req, res, sessionId, url) {
+    const page = documentPageNumber(url.searchParams.get('page'))
+    const index = archiveEntryIndex(url.searchParams.get('index'))
+    if (page === null || index === null) return sendJson(res, 400, { error: '无效的压缩包页面请求' })
+    const ac = new AbortController()
+    res.on('close', () => { if (!res.writableEnded) ac.abort() })
+    try {
+      const source = await resolveArchiveSource(sessionId, url)
+      const officeKit = ctx.get('officeKit')
+      if (documentPreviewUnavailable(officeKit)) {
+        return sendJson(res, 501, { error: '文档预览服务不可用', code: 'unavailable' })
+      }
+      const archive = await loadArchive(source, ac.signal)
+      if (ac.signal.aborted || res.writableEnded) return
+      const entry = findArchiveEntry(archive, index)
+      if (!entry) return sendJson(res, 404, { error: '压缩包条目不存在' })
+      if (entry.dir || entry.link) return sendJson(res, 400, { error: '该条目无法预览' })
+      const extension = fileExtension(entry.name || entry.path)
+      if (!DOCUMENT_EXTENSIONS.has(extension)) {
+        return sendJson(res, 400, { error: 'unsupported archive document' })
+      }
+      const bytes = extractArchiveEntry(archive, index, { maxBytes: ARCHIVE_MAX_ENTRY_BYTES })
+      if (ac.signal.aborted || res.writableEnded) return
+      const version = `${entry.size}|${entry.crc ?? ''}|${entry.mtime ?? ''}|${entry.index}`
+      const key = `lan-remote:archive-entry:${createHash('sha256')
+        .update(`${source.key}\0${entry.index}\0${entry.path}`).digest('hex').slice(0, 32)}`
+      const entrySource = {
+        key, version, bytes: bytes.byteLength,
+        read: async () => ({ bytes, version }),
+      }
+      const rendered = await renderDocumentPage(officeKit, extension, entrySource, page, ac.signal)
+      if (ac.signal.aborted || res.writableEnded) return
+      sendDocumentPageImage(res, rendered)
+    } catch (error) {
+      if (ac.signal.aborted || res.writableEnded) return
+      if (error instanceof ArchiveError) sendArchiveError(res, error)
+      else sendDocumentPageError(res, error)
+    }
+  }
+
   async function sessionOffice(req, res, sessionId, url) {
     const attachmentId = url.searchParams.get('id') ?? ''
     const name = url.searchParams.get('name') ?? ''
@@ -5776,7 +6039,7 @@ Write-Output 'ok'`
       }
     }
 
-    const match = pathname.match(/^\/m\/api\/sessions\/([^/]+)(?:\/(stream|history|stats|upload|prompt|cancel|rename|projections|plan|goal|team|image|file|office|document-page|queue|model|archive|unarchive|reference|reference-file|reference-office|reference-document-page|changes-summary|changes-diff))?$/)
+    const match = pathname.match(/^\/m\/api\/sessions\/([^/]+)(?:\/(stream|history|stats|upload|prompt|cancel|rename|projections|plan|goal|team|image|file|office|document-page|archive|archive-entry|archive-page|queue|model|unarchive|reference|reference-file|reference-office|reference-document-page|changes-summary|changes-diff))?$/)
     if (match) {
       const sessionId = decodeURIComponent(match[1])
       const action = match[2]
@@ -5790,6 +6053,9 @@ Write-Output 'ok'`
       if (action === 'file' && method === 'GET') return sessionFile(req, res, sessionId, url)
       if (action === 'office' && method === 'GET') return sessionOffice(req, res, sessionId, url)
       if (action === 'document-page' && method === 'GET') return sessionDocumentPage(req, res, sessionId, url)
+      if (action === 'archive' && method === 'GET') return sessionArchive(req, res, sessionId, url)
+      if (action === 'archive-entry' && method === 'GET') return sessionArchiveEntry(req, res, sessionId, url)
+      if (action === 'archive-page' && method === 'GET') return sessionArchivePage(req, res, sessionId, url)
       if (action === 'reference' && method === 'GET') return sessionReference(req, res, sessionId, url)
       if (action === 'reference-file' && method === 'GET') return sessionReferenceFile(req, res, sessionId, url)
       if (action === 'reference-office' && method === 'GET') return sessionReferenceOffice(req, res, sessionId, url)

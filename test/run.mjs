@@ -19,6 +19,7 @@ const files = [
   'client-card-smoke.mjs',
   'avatar.mjs',
   'file-reference.mjs',
+  'archive-preview.mjs',
   'isolation-gateway.mjs',
   'isolation-runtime.mjs',
 ]

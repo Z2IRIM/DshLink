@@ -1813,6 +1813,7 @@
     'sql', 'ini', 'conf', 'toml', 'env', 'gitignore',
   ])
   const MAX_TEXT_PREVIEW_BYTES = 2 * 1024 * 1024
+  const ARCHIVE_FILE_PATTERN = /\.(?:zip|tar|tgz|gz|7z|rar|tbz2?|bz2|txz|xz|tzst|zst)$/iu
 
   function fileExtensionOf(name) {
     const base = String(name).replace(/\\/gu, '/').split('/').pop() ?? ''
@@ -1824,9 +1825,15 @@
     return IMAGE_FILE_EXTENSIONS.has(fileExtensionOf(name))
   }
 
+  function isArchiveFileName(name) {
+    const base = String(name).replace(/\\/gu, '/').split('/').pop() ?? ''
+    return ARCHIVE_FILE_PATTERN.test(base)
+  }
+
   function filePreviewKind(name) {
     const ext = fileExtensionOf(name)
     if (IMAGE_FILE_EXTENSIONS.has(ext)) return 'image'
+    if (isArchiveFileName(name)) return 'archive'
     if (ext === 'html' || ext === 'htm') return 'html'
     if (ext === 'md' || ext === 'markdown') return 'markdown'
     if (ext === 'pdf') return 'pdf'
@@ -1852,6 +1859,11 @@
   function documentAttachmentUrl(attachment) {
     const fileUrl = fileAttachmentUrl(attachment)
     return fileUrl === '' ? '' : fileUrl.replace(/\/file\?/u, '/document-page?')
+  }
+
+  function archiveAttachmentUrl(attachment) {
+    const fileUrl = fileAttachmentUrl(attachment)
+    return fileUrl === '' ? '' : fileUrl.replace(/\/file\?/u, '/archive?')
   }
 
   function syncPreviewScrollLock() {
@@ -2519,8 +2531,9 @@
 
   function initialFilePreviewProgress(kind) {
     return {
-      label: kind === 'office' ? '正在转换 Office 文档…' : (kind === 'pdf' ? '正在渲染 PDF…' : '正在读取文件…'),
-      loaded: 0, total: null, indeterminate: kind === 'office' || kind === 'pdf',
+      label: kind === 'office' ? '正在转换 Office 文档…'
+        : (kind === 'pdf' ? '正在渲染 PDF…' : (kind === 'archive' ? '正在读取压缩包…' : '正在读取文件…')),
+      loaded: 0, total: null, indeterminate: kind === 'office' || kind === 'pdf' || kind === 'archive',
     }
   }
 
@@ -2926,11 +2939,212 @@
     }
   }
 
+  function archiveEntryUrl(preview, index) {
+    const base = preview.archiveUrl.replace(/\/archive\?/u, '/archive-entry?')
+    const separator = base.includes('?') ? '&' : '?'
+    return `${base}${separator}index=${index}`
+  }
+
+  function archiveDocumentUrl(preview, entry) {
+    const base = preview.archiveUrl.replace(/\/archive\?/u, '/archive-page?')
+    const separator = base.includes('?') ? '&' : '?'
+    return `${base}${separator}index=${entry.index}`
+  }
+
+  function archiveBaseName(path) {
+    const trimmed = String(path).replace(/\/+$/u, '')
+    const at = trimmed.lastIndexOf('/')
+    return at >= 0 ? trimmed.slice(at + 1) : trimmed
+  }
+
+  function archiveEntryPreviewable(entry) {
+    if (entry.dir || entry.encrypted || entry.link || entry.unsupportedCompression) return false
+    return ['text', 'markdown', 'html', 'image', 'pdf', 'office'].includes(filePreviewKind(entry.name || entry.path || ''))
+  }
+
+  function archiveEntryBadge(entry, kind) {
+    if (entry.dir) return 'DIR'
+    if (kind === 'image') return 'IMG'
+    if (kind === 'pdf') return 'PDF'
+    if (kind === 'markdown') return 'MD'
+    if (kind === 'html') return 'HTML'
+    if (kind === 'archive') return 'ZIP'
+    if (kind === 'office' || kind === 'text') {
+      return fileExtensionOf(entry.name || entry.path || '').toUpperCase().slice(0, 4)
+        || (kind === 'office' ? 'DOC' : 'TXT')
+    }
+    return fileExtensionOf(entry.name || entry.path || '').toUpperCase().slice(0, 4) || 'FILE'
+  }
+
+  function archiveEntryTime(mtime) {
+    if (!Number.isFinite(mtime) || mtime <= 0) return ''
+    const date = new Date(mtime)
+    if (Number.isNaN(date.getTime())) return ''
+    return date.toLocaleDateString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' })
+  }
+
+  function renderArchiveError(preview, message) {
+    const wrap = el('div', 'file-preview-notice archive-error')
+    wrap.append(el('div', '', message))
+    const retry = el('button', 'file-preview-btn', '重试')
+    retry.type = 'button'
+    retry.addEventListener('click', () => {
+      preview.archiveState = { status: 'idle', listing: null, error: null }
+      renderFilePreview()
+    })
+    wrap.append(retry)
+    filePreviewBody.replaceChildren(wrap)
+  }
+
+  function loadArchiveListing(preview) {
+    const controller = new AbortController()
+    preview.archiveAbort = controller
+    void (async () => {
+      try {
+        const response = await fetch(preview.archiveUrl, {
+          credentials: 'same-origin', signal: controller.signal,
+        })
+        if (response.status === 401) {
+          onAuthLost()
+          throw new Error('unauthorized')
+        }
+        if (!response.ok) {
+          let message = `压缩包预览失败 (${response.status})`
+          if ((response.headers.get('content-type') ?? '').includes('application/json')) {
+            try {
+              const data = await response.json()
+              if (typeof data?.error === 'string' && data.error !== '') message = data.error
+            } catch {}
+          }
+          throw new Error(message)
+        }
+        const listing = await response.json()
+        if (controller.signal.aborted || filePreviewState !== preview) return
+        if (!listing || !Array.isArray(listing.entries)) throw new Error('压缩包内容无效')
+        preview.archiveState = { status: 'done', listing, error: null }
+        renderFilePreview()
+        if (preview.archiveScrollTop > 0) {
+          requestAnimationFrame(() => {
+            if (filePreviewState === preview) filePreviewBody.scrollTop = preview.archiveScrollTop
+          })
+        }
+      } catch (error) {
+        if (controller.signal.aborted || filePreviewState !== preview) return
+        preview.archiveState = { status: 'error', listing: null, error: error?.message ?? '压缩包读取失败' }
+        renderFilePreview()
+      } finally {
+        if (preview.archiveAbort === controller) preview.archiveAbort = null
+      }
+    })()
+  }
+
+  function buildArchiveList(preview, listing) {
+    const entries = listing.entries.filter((entry) => entry && typeof entry === 'object')
+    const wrap = el('div', 'archive-view')
+    const format = typeof listing.format === 'string' ? listing.format.toUpperCase() : '压缩包'
+    const totalEntries = Number.isFinite(listing.totalEntries) ? listing.totalEntries : entries.length
+    const totalSize = Number.isFinite(listing.totalSize) ? listing.totalSize : 0
+    let summaryText = `${format} · ${totalEntries} 个条目 · 解压后 ${formatFileSize(totalSize)}`
+    if (listing.truncated === true) summaryText += ` · 仅显示前 ${entries.length} 个`
+    wrap.append(el('div', 'archive-summary', summaryText))
+
+    const list = el('div', 'archive-list')
+    for (const entry of entries) {
+      const path = typeof entry.path === 'string' && entry.path !== ''
+        ? entry.path
+        : (typeof entry.name === 'string' && entry.name !== '' ? entry.name : '(未命名)')
+      const kind = filePreviewKind(entry.name || path)
+      const previewable = archiveEntryPreviewable(entry)
+      const row = el('div', 'archive-entry' + (entry.dir ? ' dir' : '') + (previewable ? '' : ' readonly'))
+      const badge = el('span', 'archive-entry-badge', archiveEntryBadge(entry, kind))
+      const pathNode = el('div', 'archive-entry-path', path)
+      pathNode.title = path
+      const info = []
+      if (!entry.dir) info.push(formatFileSize(Number(entry.size) || 0))
+      if (entry.encrypted === true) info.push('已加密')
+      if (entry.link === true) info.push('链接')
+      if (entry.unsupportedCompression === true) info.push('不支持的压缩方式')
+      const mtime = archiveEntryTime(entry.mtime)
+      if (mtime !== '') info.push(mtime)
+      const metaNode = el('div', 'archive-entry-meta', info.join(' · '))
+
+      if (!entry.dir && previewable) {
+        const open = el('button', 'archive-entry-main archive-entry-open')
+        open.type = 'button'
+        open.title = `预览 ${path}`
+        open.setAttribute('aria-label', `预览 ${path}`)
+        open.append(pathNode, metaNode)
+        open.addEventListener('click', () => openArchiveEntry(preview, entry))
+        row.append(badge, open)
+      } else {
+        const main = el('div', 'archive-entry-main')
+        main.append(pathNode, metaNode)
+        row.append(badge, main)
+      }
+
+      if (!entry.dir && entry.encrypted !== true && entry.link !== true && entry.unsupportedCompression !== true) {
+        const download = document.createElement('a')
+        download.className = 'archive-entry-download'
+        download.href = archiveEntryUrl(preview, entry.index)
+        download.setAttribute('download', entry.name || archiveBaseName(path) || 'file')
+        download.title = '下载条目'
+        download.setAttribute('aria-label', `下载 ${path}`)
+        download.textContent = '下载'
+        row.append(download)
+      }
+      list.append(row)
+    }
+    if (entries.length === 0) wrap.append(filePreviewNotice('压缩包为空'))
+    wrap.append(list)
+    filePreviewBody.replaceChildren(wrap)
+    filePreviewBody.scrollTop = preview.archiveScrollTop || 0
+  }
+
+  function renderArchivePreview(preview) {
+    const state = preview.archiveState ?? (preview.archiveState = { status: 'idle', listing: null, error: null })
+    if (state.status === 'done') {
+      buildArchiveList(preview, state.listing)
+      return
+    }
+    if (state.status === 'error') {
+      renderArchiveError(preview, state.error ?? '压缩包读取失败')
+      return
+    }
+    if (state.status === 'loading') {
+      filePreviewBody.replaceChildren(filePreviewLoading(preview.progress))
+      return
+    }
+    state.status = 'loading'
+    filePreviewBody.replaceChildren(filePreviewLoading(preview.progress))
+    loadArchiveListing(preview)
+  }
+
+  function openArchiveEntry(preview, entry) {
+    if (!preview || !entry || filePreviewState !== preview) return
+    const kind = filePreviewKind(entry.name || entry.path || '')
+    if (!['text', 'markdown', 'html', 'image', 'pdf', 'office'].includes(kind)) return
+    preview.archiveScrollTop = filePreviewBody.scrollTop
+    const child = createFilePreviewState({
+      url: archiveEntryUrl(preview, entry.index),
+      name: entry.path || entry.name || '压缩包条目',
+      bytes: Number(entry.size) || 0,
+      kind,
+      documentUrl: kind === 'office' || kind === 'pdf' ? archiveDocumentUrl(preview, entry) : '',
+      downloadName: entry.name || archiveBaseName(entry.path || ''),
+      archiveEntry: entry,
+      returnTo: preview,
+    })
+    filePreviewState = child
+    updateFilePreviewChrome(child)
+    filePreviewBody.replaceChildren(filePreviewLoading(child.progress))
+    renderFilePreview()
+  }
+
   function renderFilePreview() {
     const preview = filePreviewState
     if (!preview) return
     if (preview.kind === 'office' || preview.kind === 'pdf') {
-      filePreviewToggle.hidden = true
+      filePreviewToggle.hidden = preview.returnTo === null
       if (preview.documentStarted) return
       preview.documentStarted = true
       if (preview.documentUrl === '') {
@@ -2945,10 +3159,32 @@
       void startDocumentPreview(preview)
       return
     }
+    if (preview.kind === 'archive') {
+      filePreviewToggle.hidden = true
+      renderArchivePreview(preview)
+      return
+    }
+    if (preview.kind === 'image') {
+      filePreviewToggle.hidden = preview.returnTo === null
+      const wrap = el('div', 'archive-entry-image-wrap')
+      const img = document.createElement('img')
+      img.className = 'archive-entry-image'
+      img.src = preview.url
+      img.alt = preview.name
+      img.decoding = 'async'
+      img.addEventListener('error', () => {
+        if (filePreviewState === preview) wrap.replaceChildren(filePreviewNotice('图片预览失败，可下载查看'))
+      }, { once: true })
+      wrap.append(img)
+      filePreviewBody.replaceChildren(wrap)
+      return
+    }
     if (preview.kind === 'html') {
-      filePreviewToggle.hidden = false
-      filePreviewToggle.textContent = preview.mode === 'source' ? '预览' : '源码'
-      filePreviewToggle.disabled = false
+      if (preview.returnTo === null) {
+        filePreviewToggle.hidden = false
+        filePreviewToggle.textContent = preview.mode === 'source' ? '预览' : '源码'
+        filePreviewToggle.disabled = false
+      }
       if (preview.mode === 'preview') {
         filePreviewBody.replaceChildren(filePreviewFrame(preview.url, preview.name, {
           sandbox: true, label: '正在加载网页预览…',
@@ -2971,9 +3207,11 @@
       return
     }
     if (preview.kind === 'markdown') {
-      filePreviewToggle.hidden = false
-      filePreviewToggle.textContent = preview.mode === 'source' ? '预览' : '源码'
-      filePreviewToggle.disabled = false
+      if (preview.returnTo === null) {
+        filePreviewToggle.hidden = false
+        filePreviewToggle.textContent = preview.mode === 'source' ? '预览' : '源码'
+        filePreviewToggle.disabled = false
+      }
       if (preview.text === null) {
         if (preview.bytes > MAX_TEXT_PREVIEW_BYTES) {
           filePreviewBody.replaceChildren(filePreviewNotice(`文件较大（${formatFileSize(preview.bytes)}），请下载查看`))
@@ -3000,7 +3238,7 @@
       return
     }
     if (preview.kind === 'text') {
-      filePreviewToggle.hidden = true
+      filePreviewToggle.hidden = preview.returnTo === null
       if (preview.text === null) {
         if (preview.bytes > MAX_TEXT_PREVIEW_BYTES) {
           filePreviewBody.replaceChildren(filePreviewNotice(`文件较大（${formatFileSize(preview.bytes)}），请下载查看`))
@@ -3026,11 +3264,68 @@
       replaceFilePreviewCode(preview.text, preview)
       return
     }
-    filePreviewToggle.hidden = true
+    filePreviewToggle.hidden = preview.returnTo === null
     filePreviewBody.replaceChildren(filePreviewNotice(`此格式暂不支持预览，可下载查看（${formatFileSize(preview.bytes)}）`))
   }
 
-  function showFilePreview({ url, name, bytes, kind, officeUrl = '', documentUrl = '', attachment = null, line = 0, referencePath = '' }) {
+  function createFilePreviewState({
+    url, name, bytes, kind, officeUrl = '', documentUrl = '', archiveUrl = '',
+    attachment = null, line = 0, referencePath = '', downloadName = '', archiveEntry = null, returnTo = null,
+  }) {
+    filePreviewRequestId += 1
+    const preview = {
+      requestId: filePreviewRequestId, attachment, url, name, bytes, kind,
+      mode: 'preview', text: null, bytesPromise: null, sniffText: false,
+      officeUrl, documentUrl, archiveUrl, blobUrl: null, abort: null, error: null, line, referencePath, progress: null,
+      documentStarted: false, documentNode: null, documentPages: new Map(), documentQueue: [],
+      documentLoading: false, documentObserver: null, documentAbort: null, pageBlobs: [], pageCount: null,
+      archiveState: null, archiveAbort: null, archiveScrollTop: 0, archiveNode: null,
+      downloadName, archiveEntry, returnTo,
+    }
+    if (kind === 'binary' && bytes > 0 && bytes <= 1024 * 1024) {
+      preview.kind = 'text'
+      preview.sniffText = true
+    }
+    preview.progress = initialFilePreviewProgress(preview.kind)
+    return preview
+  }
+
+  function updateFilePreviewChrome(preview) {
+    filePreviewName.textContent = preview.line > 0 ? `${preview.name} · L${preview.line}` : preview.name
+    let title = preview.name
+    if (preview.returnTo) title = `${preview.returnTo.name} / ${preview.name}`
+    else if (preview.referencePath) title = preview.line > 0 ? `${preview.referencePath}:${preview.line}` : preview.referencePath
+    filePreviewName.title = title
+    filePreviewDownload.href = preview.url
+    filePreviewDownload.setAttribute('download', preview.downloadName || preview.name)
+    if (preview.returnTo) {
+      filePreviewToggle.hidden = false
+      filePreviewToggle.disabled = false
+      filePreviewToggle.textContent = '返回'
+    } else {
+      filePreviewToggle.hidden = true
+      filePreviewToggle.disabled = false
+      filePreviewToggle.textContent = '源码'
+    }
+  }
+
+  function cleanupFilePreviewState(preview) {
+    if (!preview) return
+    if (preview.abort) preview.abort.abort()
+    if (preview.documentAbort) preview.documentAbort.abort()
+    if (preview.documentObserver) preview.documentObserver.disconnect()
+    if (preview.archiveAbort) preview.archiveAbort.abort()
+    if (preview.blobUrl) {
+      URL.revokeObjectURL(preview.blobUrl)
+      preview.blobUrl = null
+    }
+    if (Array.isArray(preview.pageBlobs)) {
+      for (const pageUrl of preview.pageBlobs) URL.revokeObjectURL(pageUrl)
+      preview.pageBlobs.length = 0
+    }
+  }
+
+  function showFilePreview({ url, name, bytes, kind, officeUrl = '', documentUrl = '', archiveUrl = '', attachment = null, line = 0, referencePath = '' }) {
     if (!url) {
       hint('无法读取文件引用')
       return
@@ -3044,33 +3339,31 @@
       hint('无法读取 Office 文件引用')
       return
     }
+    if (kind === 'archive' && archiveUrl === '') {
+      hint('无法读取压缩包引用')
+      return
+    }
     if (!filePreview.hidden) closeFilePreview()
     closeImagePreview({ immediate: true })
-    filePreviewRequestId += 1
-    const preview = {
-      requestId: filePreviewRequestId, attachment, url, name, bytes, kind,
-      mode: 'preview', text: null, bytesPromise: null, sniffText: false,
-      officeUrl, documentUrl, blobUrl: null, abort: null, error: null, line, referencePath, progress: null,
-      documentStarted: false, documentNode: null, documentPages: new Map(), documentQueue: [],
-      documentLoading: false, documentObserver: null, documentAbort: null, pageBlobs: [], pageCount: null,
-    }
-    if (kind === 'binary' && bytes > 0 && bytes <= 1024 * 1024) {
-      preview.kind = 'text'
-      preview.sniffText = true
-    }
-    preview.progress = initialFilePreviewProgress(preview.kind)
+    const preview = createFilePreviewState({
+      url, name, bytes, kind, officeUrl, documentUrl, archiveUrl, attachment, line, referencePath,
+    })
     filePreviewState = preview
-    filePreviewName.textContent = line > 0 ? `${name} · L${line}` : name
-    filePreviewName.title = referencePath ? (line > 0 ? `${referencePath}:${line}` : referencePath) : name
-    filePreviewDownload.href = url
-    filePreviewDownload.setAttribute('download', name)
-    filePreviewToggle.hidden = true
-    filePreviewToggle.disabled = false
-    filePreviewToggle.textContent = '源码'
+    updateFilePreviewChrome(preview)
     filePreview.hidden = false
     filePreviewBody.replaceChildren(filePreviewLoading(preview.progress))
     syncPreviewScrollLock()
     filePreview.focus({ preventScroll: true })
+    renderFilePreview()
+  }
+
+  function goBackFilePreview() {
+    const current = filePreviewState
+    if (!current?.returnTo) return
+    const parent = current.returnTo
+    cleanupFilePreviewState(current)
+    filePreviewState = parent
+    updateFilePreviewChrome(parent)
     renderFilePreview()
   }
 
@@ -3083,6 +3376,7 @@
       url, name, bytes: Number(attachment.bytes) || 0, kind, attachment,
       officeUrl: kind === 'office' ? officeAttachmentUrl(attachment.attachment) : '',
       documentUrl: kind === 'office' || kind === 'pdf' ? documentAttachmentUrl(attachment.attachment) : '',
+      archiveUrl: kind === 'archive' ? archiveAttachmentUrl(attachment.attachment) : '',
     })
   }
 
@@ -3117,6 +3411,7 @@
       kind,
       officeUrl: kind === 'office' ? `${base}/reference-office?${query}` : '',
       documentUrl: kind === 'office' || kind === 'pdf' ? `${base}/reference-document-page?${query}` : '',
+      archiveUrl: kind === 'archive' ? `${base}/archive?${query}` : '',
       line,
       referencePath: typeof meta.path === 'string' && meta.path !== '' ? meta.path : refPath,
     })
@@ -3124,13 +3419,11 @@
 
   function closeFilePreview() {
     if (filePreview.hidden) return
-    const closing = filePreviewState
-    if (closing?.abort) closing.abort.abort()
-    if (closing?.documentAbort) closing.documentAbort.abort()
-    if (closing?.documentObserver) closing.documentObserver.disconnect()
-    if (closing?.blobUrl) URL.revokeObjectURL(closing.blobUrl)
-    if (Array.isArray(closing?.pageBlobs)) {
-      for (const pageUrl of closing.pageBlobs) URL.revokeObjectURL(pageUrl)
+    let closing = filePreviewState
+    while (closing) {
+      const parent = closing.returnTo
+      cleanupFilePreviewState(closing)
+      closing = parent
     }
     filePreview.hidden = true
     filePreviewBody.replaceChildren()
@@ -6553,7 +6846,12 @@
   filePreviewClose.addEventListener('click', closeFilePreview)
   filePreviewToggle.addEventListener('click', () => {
     const preview = filePreviewState
-    if (!preview || (preview.kind !== 'html' && preview.kind !== 'markdown')) return
+    if (!preview) return
+    if (preview.returnTo) {
+      goBackFilePreview()
+      return
+    }
+    if (preview.kind !== 'html' && preview.kind !== 'markdown') return
     preview.mode = preview.mode === 'source' ? 'preview' : 'source'
     renderFilePreview()
   })
