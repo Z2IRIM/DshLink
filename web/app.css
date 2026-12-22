@@ -160,9 +160,12 @@ code { font-family: var(--dsw-mono); font-size: .9em; padding: 1px 5px; border-r
 .bottom-dock {
   position: absolute; left: 0; right: 0; bottom: 0; z-index: 8;
   display: flex; flex-direction: column; align-items: stretch; pointer-events: none;
+  /* Never grow past the app box: the waterfall shrinks and scrolls instead of
+     pushing the approval card under the status bar or the keyboard. */
+  max-height: 100%;
 }
 .bottom-dock > * { pointer-events: none; }
-.bottom-dock .waterfall-inner, .bottom-dock .composer-wrap > * { pointer-events: auto; }
+.bottom-dock .waterfall, .bottom-dock .waterfall-inner, .bottom-dock .composer-wrap > * { pointer-events: auto; }
 .bottom-dock .composer-wrap > .composer-status { pointer-events: none; }
 .bottom-dock .composer-wrap > .composer-status > * { pointer-events: auto; }
 .appbar, .chat, .turnbar, .composer-wrap, .waterfall, .drawer { min-width: 0; }
@@ -326,7 +329,7 @@ code { font-family: var(--dsw-mono); font-size: .9em; padding: 1px 5px; border-r
 /* ── 消息流 ───────────────────────────────────────────── */
 .chat { min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
 .stream { width: 100%; max-width: 640px; min-width: 0; margin: 0 auto; padding: calc(16px + var(--header-inset, 56px)) 16px calc(28px + var(--dock-inset, 140px)); display: flex; flex-direction: column; gap: 18px; }
-.chat, .session-list, .code pre, .diff, .terminal, .waterfall { scrollbar-width: thin; scrollbar-color: var(--border-l3) transparent; }
+.chat, .session-list, .code pre, .diff, .terminal, .waterfall, .approval { scrollbar-width: thin; scrollbar-color: var(--border-l3) transparent; }
 .chat::-webkit-scrollbar, .session-list::-webkit-scrollbar, .code pre::-webkit-scrollbar { width: 6px; height: 6px; }
 .chat::-webkit-scrollbar-thumb, .session-list::-webkit-scrollbar-thumb, .code pre::-webkit-scrollbar-thumb { background: var(--border-l3); border-radius: 999px; }
 .day-divider { display: flex; align-items: center; gap: 10px; padding: 2px 4px; color: var(--text-tertiary); font-size: 11.5px; }
@@ -541,9 +544,21 @@ details > summary { cursor: pointer; touch-action: manipulation; }
 .event-note { align-self: stretch; font-size: 12.5px; color: var(--text-secondary); background: var(--bg-layer2); border-radius: 10px; padding: 8px 10px; }
 
 /* ── 审批 / 提问 ──────────────────────────────────────── */
-.waterfall { padding: 0 10px 6px; }
-.waterfall-inner { max-width: 640px; margin: 0 auto; display: flex; flex-direction: column; gap: 8px; }
-.approval { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 16px; border: 1px solid color-mix(in srgb, var(--warn) 35%, var(--border-l2)); background: color-mix(in srgb, var(--warn) 7%, var(--bg-layer1)); box-shadow: 0 8px 24px rgba(0, 0, 0, .25); }
+/* Approval / question stack: bounded by both the app viewport (which the
+   keyboard shrinks through --app-height) and the room left above the composer.
+   Each card is its own scrollport so its rounded border stays the visible top
+   and bottom edge; with several cards the stack shares its cap between them. */
+.waterfall {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: calc(var(--app-height, 100dvh) * .6 + 6px);
+  overflow: hidden;
+  padding: 0 10px 6px;
+}
+.waterfall-inner { flex: 0 1 auto; min-height: 0; width: 100%; max-width: 640px; margin: 0 auto; display: flex; flex-direction: column; gap: 8px; }
+.approval { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 16px; border: 1px solid color-mix(in srgb, var(--warn) 35%, var(--border-l2)); background: color-mix(in srgb, var(--warn) 7%, var(--bg-layer1)); box-shadow: 0 8px 24px rgba(0, 0, 0, .25); flex: 0 1 auto; min-height: 0; max-height: calc(var(--app-height, 100dvh) * .6); overflow-y: auto; overscroll-behavior: contain; scroll-padding-block: 12px; -webkit-overflow-scrolling: touch; }
 .approval-head { display: flex; align-items: flex-start; gap: 10px; }
 .approval-ico { flex: none; width: 28px; height: 28px; border-radius: 9px; display: grid; place-items: center; background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn); font-weight: 700; }
 .approval-title { font-size: 13.5px; font-weight: 600; }
@@ -584,6 +599,7 @@ details > summary { cursor: pointer; touch-action: manipulation; }
 /* ── 输入区 ───────────────────────────────────────────── */
 .composer-wrap {
   position: relative;
+  flex: none;
   padding: 6px max(14px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
   background: transparent;
 }

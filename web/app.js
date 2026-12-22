@@ -5681,6 +5681,23 @@
   function pendingForCurrent() {
     return [...state.pending.values()].filter((entry) => entry.sessionId === state.currentId)
   }
+  // Each approval/question card is its own scrollport once it outgrows its cap
+  // (the soft keyboard lowers that cap); stacked cards share the stack's cap.
+  // Keep the focused field inside the scrolling box, since the keyboard
+  // shrinks it after the browser's own focus reveal runs.
+  function revealWaterfallFocus() {
+    const active = document.activeElement
+    if (!(active instanceof HTMLElement) || !waterfallBox.contains(active)) return
+    const card = active.closest('.approval')
+    const scroller = card !== null && card.scrollHeight > card.clientHeight + 1 ? card : waterfallBox
+    if (scroller.scrollHeight <= scroller.clientHeight + 1) return
+    const box = scroller.getBoundingClientRect()
+    const field = active.getBoundingClientRect()
+    const margin = 12
+    if (field.top < box.top + margin) scroller.scrollTop -= box.top + margin - field.top
+    else if (field.bottom > box.bottom - margin) scroller.scrollTop += field.bottom - (box.bottom - margin)
+  }
+  waterfallBox.addEventListener('focusin', () => { requestAnimationFrame(revealWaterfallFocus) })
   function renderWaterfall() {
     const entries = pendingForCurrent()
     waterfallBox.replaceChildren()
@@ -6451,6 +6468,9 @@
     viewportFrame = requestAnimationFrame(() => {
       viewportFrame = 0
       syncAppViewport()
+      // A keyboard resize changes the waterfall's height cap after the focus
+      // event; re-check the focused field against the new box once it settles.
+      requestAnimationFrame(revealWaterfallFocus)
     })
   }
 
