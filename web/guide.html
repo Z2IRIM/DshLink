@@ -1,0 +1,623 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="dark light" />
+<title>DshLink 配置指引</title>
+<style>
+  :root {
+    --bg: #0a0c10;
+    --panel: #11151c;
+    --panel-2: #171c25;
+    --border: #29313d;
+    --text: #e7edf5;
+    --muted: #99a5b5;
+    --accent: #76adff;
+    --accent-strong: #4c8df5;
+    --warn: #ffc45c;
+    --danger: #ff8585;
+    --ok: #71da96;
+    --code: #0d1117;
+    --blue-soft: rgba(76, 141, 245, 0.12);
+    --warn-soft: rgba(255, 196, 92, 0.09);
+    --danger-soft: rgba(255, 133, 133, 0.08);
+    --ok-soft: rgba(113, 218, 150, 0.08);
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: #f5f7fb;
+      --panel: #ffffff;
+      --panel-2: #f0f3f8;
+      --border: #d5dce8;
+      --text: #1b2532;
+      --muted: #5a6879;
+      --accent: #1d5fd0;
+      --accent-strong: #1d5fd0;
+      --warn: #805200;
+      --danger: #b42318;
+      --ok: #157a3b;
+      --code: #eef2f8;
+      --blue-soft: rgba(29, 95, 208, 0.08);
+      --warn-soft: rgba(128, 82, 0, 0.08);
+      --danger-soft: rgba(180, 35, 24, 0.07);
+      --ok-soft: rgba(21, 122, 59, 0.07);
+    }
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.7 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+  }
+  .shell { max-width: 1100px; margin: 0 auto; padding: 28px 20px 88px; }
+  .hero {
+    padding: 28px; border: 1px solid var(--border); border-radius: 20px;
+    background: linear-gradient(135deg, color-mix(in srgb, var(--accent-strong) 18%, var(--panel)), var(--panel));
+  }
+  .eyebrow { color: var(--accent); font-size: 11.5px; font-weight: 750; letter-spacing: .12em; text-transform: uppercase; }
+  h1 { margin: 8px 0 10px; font-size: 30px; line-height: 1.22; letter-spacing: -.02em; }
+  .hero p { margin: 0; color: var(--muted); max-width: 850px; font-size: 14.5px; }
+  .hero-meta { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+  .pill { display: inline-flex; align-items: center; padding: 3px 9px; border: 1px solid var(--border); border-radius: 999px; background: var(--panel-2); color: var(--muted); font-size: 11.5px; }
+  nav.toc { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 22px; }
+  nav.toc a { color: var(--text); text-decoration: none; font-size: 12.5px; padding: 6px 11px; border: 1px solid var(--border); border-radius: 999px; background: var(--panel); }
+  nav.toc a:hover { border-color: var(--accent); color: var(--accent); }
+  section { margin: 18px 0; padding: 22px; border: 1px solid var(--border); border-radius: 16px; background: var(--panel); }
+  h2 { margin: 0 0 12px; font-size: 20px; letter-spacing: -.01em; }
+  h3 { margin: 22px 0 8px; font-size: 15.5px; }
+  h4 { margin: 16px 0 6px; font-size: 14px; }
+  p { margin: 8px 0; }
+  ul, ol { margin: 8px 0; padding-left: 22px; }
+  li { margin: 5px 0; }
+  code { background: var(--code); border-radius: 5px; padding: 2px 5px; font-family: "Cascadia Mono", "SFMono-Regular", Consolas, monospace; font-size: .92em; }
+  pre { margin: 10px 0; padding: 14px; overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; background: var(--code); font: 12.5px/1.55 "Cascadia Mono", "SFMono-Regular", Consolas, monospace; white-space: pre; }
+  pre code { background: transparent; padding: 0; }
+  .table-wrap { overflow-x: auto; margin: 12px 0; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th, td { text-align: left; vertical-align: top; padding: 9px 10px; border-bottom: 1px solid var(--border); }
+  th { color: var(--muted); font-weight: 600; white-space: nowrap; }
+  .muted { color: var(--muted); }
+  .small { font-size: 12px; }
+  .callout { margin: 12px 0; padding: 12px 14px; border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--border)); border-radius: 10px; background: var(--warn-soft); }
+  .callout.blue { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); background: var(--blue-soft); }
+  .callout.danger { border-color: color-mix(in srgb, var(--danger) 45%, var(--border)); background: var(--danger-soft); }
+  .callout.ok { border-color: color-mix(in srgb, var(--ok) 45%, var(--border)); background: var(--ok-soft); }
+  .win { color: var(--ok); }
+  .bad { color: var(--danger); }
+  .warn { color: var(--warn); }
+  .steps > li { padding-left: 4px; }
+  .arch { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; margin: 14px 0; }
+  .node { flex: 1 1 150px; min-width: 145px; padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel-2); }
+  .node b { display: block; margin-bottom: 4px; font-size: 13px; }
+  .node small { display: block; color: var(--muted); font-size: 11.5px; line-height: 1.45; }
+  .node.accent { border-color: color-mix(in srgb, var(--accent) 50%, var(--border)); background: color-mix(in srgb, var(--accent) 9%, var(--panel)); }
+  .arrow { align-self: center; color: var(--muted); font-size: 19px; }
+  details { margin: 12px 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel-2); }
+  summary { cursor: pointer; font-weight: 600; }
+  .checklist { display: grid; gap: 8px; margin: 10px 0; padding: 0; list-style: none; }
+  .checklist li { margin: 0; padding: 9px 11px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel-2); }
+  .checklist input { margin-right: 8px; accent-color: var(--accent); }
+  .ref { margin: 8px 0 0; padding-left: 20px; }
+  .ref li { color: var(--muted); }
+  .ref a { color: var(--accent); }
+  footer.page-foot { margin-top: 22px; color: var(--muted); font-size: 12px; }
+  @media (max-width: 720px) { .shell { padding: 16px 12px 56px; } .hero { padding: 20px; } section { padding: 16px; } h1 { font-size: 25px; } .arrow { display: none; } }
+</style>
+</head>
+<body>
+<main class="shell">
+  <header class="hero">
+    <div class="eyebrow">DshLink · Open Source Setup Guide</div>
+    <h1>配置与部署指引</h1>
+    <p>从零把 DshLink 暴露到公网：安装插件、生成本地源站证书、配置 Cloudflare 域名和 Tunnel 出站打洞、设置 mTLS / WAF / 请求头规则，最后用客户端证书或 WebCrypto 设备密钥安全登录。全程不需要公网 IP，也不需要路由器端口转发。</p>
+    <div class="hero-meta">
+      <span class="pill">局域网 / 公网</span>
+      <span class="pill">Cloudflare Tunnel</span>
+      <span class="pill">mTLS + WebCrypto 双模式</span>
+      <span class="pill">5 分钟设备授权</span>
+      <span class="pill">蜜罐入口</span>
+    </div>
+  </header>
+
+  <nav class="toc" aria-label="目录">
+    <a href="#overview">1. 总体架构</a>
+    <a href="#install">2. 安装插件</a>
+    <a href="#card">3. 设置卡片</a>
+    <a href="#local">4. 本地配置与证书</a>
+    <a href="#website">5. Cloudflare 网站配置</a>
+    <a href="#tunnel">6. Tunnel 打洞</a>
+    <a href="#edge">7. mTLS / WAF / 头转换</a>
+    <a href="#device">8. 设备授权与登录</a>
+    <a href="#verify">9. 验证清单</a>
+    <a href="#troubleshoot">10. 故障排查</a>
+    <a href="#reference">11. 配置参考</a>
+    <a href="#security">12. 安全清单</a>
+  </nav>
+
+  <section id="overview">
+    <h2>1. 总体架构</h2>
+    <p>公网方案使用同一个域名的三个主机：一个公开蜜罐、一个设备授权页、一个真实登录入口。</p>
+    <div class="arch" aria-label="部署架构">
+      <div class="node"><b>手机 / 浏览器</b><small>Safari / 桌面：客户端证书<br>iOS Chrome：WebCrypto 设备密钥</small></div>
+      <div class="arrow">→</div>
+      <div class="node accent"><b>Cloudflare</b><small>DNS / SSL / mTLS / WAF<br>请求头转换 / 访问入口</small></div>
+      <div class="arrow">→</div>
+      <div class="node"><b>cloudflared</b><small>本机出站连接器<br>无需入站端口映射</small></div>
+      <div class="arrow">→</div>
+      <div class="node"><b>DshLink 插件</b><small>本地 TLS :8788<br>设备白名单 / 授权窗口 / 蜜罐</small></div>
+      <div class="arrow">→</div>
+      <div class="node"><b>DSH Host</b><small>真实会话、用户和权限</small></div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>示例主机</th><th>用途</th><th>设备认证</th></tr></thead>
+        <tbody>
+          <tr><td><code>dsh.example.com</code></td><td>公开蜜罐入口。蜜罐开启时显示普通登录界面并记录未授权尝试，关闭时返回 403。</td><td>不需要，永远不通过</td></tr>
+          <tr><td><code>auth.example.com</code></td><td>5 分钟设备授权页，输入授权码或扫码。</td><td>不需要；仅授权窗口有效</td></tr>
+          <tr><td><code>login.example.com</code></td><td>真实入口：设备认证通过后再输入用户名 / 密码。</td><td>mTLS 客户端证书或 WebCrypto 设备密钥</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="muted small">本教程用 <code>example.com</code> 示例，请替换为你自己的域名。示例里的 <code>192.168.1.50</code> 换成运行 DSH 的电脑在内网中的 IPv4 地址。</p>
+    <div class="callout blue">
+      <strong>只想局域网使用？</strong> 可以跳过第 5–7 节的公网 / Cloudflare 配置，也不需要设置 <code>deviceAccess</code>。只配置 TLS 和用户账号即可。启用公网时再回来完成全部步骤。
+    </div>
+  </section>
+
+  <section id="install">
+    <h2>2. 安装插件</h2>
+    <ol class="steps">
+      <li>获取插件源码目录（下载仓库或解压发布包）。</li>
+      <li>在 DSH Desktop 中进入 <strong>Plugins → Add plugin</strong>，选择这个目录（包含 <code>package.json</code> 和 <code>cordis.patch.yml</code>）。</li>
+      <li>安装后回到已安装插件列表，打开 <strong>DshLink</strong> 的详情页并确认已启用。</li>
+      <li>详情页下方会出现 <strong>远程访问设置</strong>；左侧导航栏也会出现 <strong>DshLink</strong> 页。推荐从插件详情页的设置卡片开始配置。</li>
+    </ol>
+    <p class="muted small">包名为 <code>dshlink</code>。第一次启动且还没有用户时，插件会创建 <code>admin</code> 用户并把初始密码写入 <code>$DSH_HOME/lan-remote/bootstrap.txt</code>。登录手机端后请尽快修改密码并删除该文件。</p>
+  </section>
+
+  <section id="card">
+    <h2>3. 设置卡片</h2>
+    <p>设置卡片现在是标签式布局，顶部状态条始终显示真实入口、TLS、设备授权、在线会话、审批桥和 Tunnel 状态。</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>标签</th><th>内容</th></tr></thead>
+        <tbody>
+          <tr><td>访问入口</td><td>「局域网访问」卡片（在最前：局域网访问开关、局域网入口、允许访问的来源 IP / 网段、监听端口、防火墙检测与配置）+「公网访问」卡片（公网访问开关、真实入口地址、公网登录域名、保存和“保存并生成证书”、当前证书，开启公网访问时嵌入公网配置引导）+ 蜜罐卡片（蜜罐开关、反制提示词、未授权访问事件摘要，原文隔离保存在独立载荷文件）；Cloudflare Tunnel 状态与控制。</td></tr>
+          <tr><td>证书</td><td>当前源站证书；编辑窗口修改名称、SAN 列表、有效期并原地重签。</td></tr>
+          <tr><td>设备授权</td><td>启动 5 分钟授权窗口，显示二维码和授权码；查看、撤销客户端证书或设备密钥设备。</td></tr>
+          <tr><td>远程用户</td><td>添加、停用、删除用户，切换操作员 / 只读，重置密码。</td></tr>
+          <tr><td>外观</td><td>选择预设头像或上传自定义头像，调整手机端对话页头像大小。</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>只使用局域网时，在“公网访问”卡片中关闭 <strong>公网访问</strong> 开关：卡片会隐藏 Cloudflare Tunnel、设备授权和蜜罐等公网相关内容，并停止插件托管的 cloudflared；公网地址和 Cloudflare 配置会保留且可继续编辑。开启开关后会显示 <strong>公网配置引导</strong>，按步骤完成域名、DNS、Tunnel 和源站证书配置。<strong>局域网访问</strong> 卡片可单独开关 <code>lanAccess</code>（关闭后局域网设备请求返回 403，公网入口不受影响）、配置局域网入口与来源范围、监听端口，并提供防火墙检测与一键放行规则。旧配置没有 <code>publicAccess</code> 字段时，会按是否已配置 <code>publicUrl</code>、启用的 <code>deviceAccess</code> 或托管的 <code>cloudflareTunnel</code> 自动推断。</p>
+    <p>“局域网访问”卡片中的 <code>allowCidrs</code>（允许访问的来源 IP / 网段）以列表编辑：每条记录单独一行，可单独删除，也可在输入框中逐条添加；证书编辑窗口的 SAN 域名 / IP 同样使用列表。原来的“额外 Host / 域名 / IP”列表已从设置卡片移除（<code>extraHosts</code> / <code>domains</code> 仍可在 <code>lan-remote.json</code> 中配置并兼容读取）。保存后 <code>allowCidrs</code> 立即生效（至少保留一条），其余设置点击“保存设置”后生效。已启用 <code>deviceAccess</code> 时，在“公网访问”卡片的“公网登录域名”中可填写真实登录页域名（<code>appHost</code>）、设备授权页域名（<code>authHost</code>）与蜜罐登录页域名（<code>honeypotHost</code>），并在下方蜜罐卡片中开启或关闭蜜罐；真实登录页域名必须与 <code>publicUrl</code> 的主机一致。</p>
+    <p>卡片右上角的 <strong>配置指引 ↗</strong> 会打开本页。以下配置项需要在 <code>lan-remote.json</code> 中修改：<code>host</code>、<code>tls</code>、<code>extraHosts</code>、<code>deviceAccess</code> 的主机 / Zone / Token 路径，以及 <code>cloudflareTunnel</code> 的进程托管配置。修改后重新加载插件或重启 DSH。<code>allowCidrs</code>、<code>lanAccess</code> 与监听端口 <code>port</code> 可在设置卡片中修改并立即生效（修改端口后若启用 Tunnel，请同步更新 cloudflared 的 service 端口）。</p>
+  </section>
+
+  <section id="local">
+    <h2>4. 本地配置与源站证书</h2>
+    <p>插件通过自己的 TLS 监听端口提供移动端页面。公网请求由 cloudflared 回源到该端口，cloudflared 用本地根 CA 验证源站证书。</p>
+
+    <h3>4.1 目录与配置</h3>
+    <p>默认数据目录是 <code>$DSH_HOME/lan-remote/</code>；Windows 下通常是 <code>C:\Users\&lt;你&gt;\.dsh\lan-remote\</code>。新建目录并准备 <code>lan-remote.json</code>：</p>
+    <p class="muted small">为兼容已有安装，数据目录、配置文件名、环境变量和本地根 CA 主题仍沿用 <code>lan-remote</code> / <code>DSH LAN Remote</code> 名称。</p>
+    <pre><code>{
+  "host": "192.168.1.50",
+  "port": 8788,
+  "allowCidrs": ["127.0.0.1/32", "192.168.1.0/24"],
+  "tls": {
+    "pfxFile": "C:/Users/you/.dsh/lan-remote/tls.pfx",
+    "passphrase": "换成你自己的强密码"
+  },
+  "publicUrl": "https://login.example.com/",
+  "extraHosts": [
+    "dsh.example.com",
+    "auth.example.com",
+    "login.example.com",
+    "192.168.1.50"
+  ],
+  "deviceAccess": {
+    "enabled": true,
+    "appHost": "login.example.com",
+    "authHost": "auth.example.com",
+    "honeypotHost": "dsh.example.com",
+    "honeypotEnabled": true,
+    "zoneId": "你的 Cloudflare Zone ID",
+    "apiTokenFile": "C:/Users/you/.dsh/lan-remote/cf_api_token.txt",
+    "certValidityDays": 3650,
+    "honeypotPrompt": ""
+  },
+  "cloudflareTunnel": {
+    "managed": true,
+    "autoStart": true,
+    "autoRestart": true,
+    "binary": "C:/Users/you/.dsh/lan-remote/bin/cloudflared.exe",
+    "configFile": "C:/Users/you/.cloudflared/config.yml",
+    "tunnelName": "dsh-remote",
+    "logFile": "C:/Users/you/.dsh/lan-remote/cloudflared/tunnel-service.log"
+  }
+}</code></pre>
+    <ul>
+      <li><code>host</code> 必须是私网 IPv4 字面量；不能填 <code>0.0.0.0</code> 或主机名。</li>
+      <li><code>allowCidrs</code> 是边缘监听允许的来源网段。只用同一台机器上的 cloudflared 时可填 <code>["127.0.0.1/32"]</code>；还要局域网直连时加入你的 LAN 网段。如果不确定，可先填 <code>["0.0.0.0/0"]</code>，之后再收紧。</li>
+      <li><code>publicUrl</code> 必须是真实入口，不能填蜜罐主机；启用 <code>deviceAccess</code> 时其主机名必须与 <code>deviceAccess.appHost</code> 一致，否则配置会被拒绝。</li>
+      <li>额外 Host / 域名 / IP（写在配置文件 <code>extraHosts</code>，旧字段 <code>domains</code> 仍兼容；设置卡片不再提供该列表）会进入 Host 白名单和源站证书 SAN；公网部署时三个入口主机由 <code>deviceAccess</code> 自动加入，<code>host</code> 由插件自动加入。</li>
+      <li><code>deviceAccess.appHost</code>、<code>honeypotHost</code>、<code>authHost</code> 必须互不相同，并与 Cloudflare DNS / mTLS 配置一致。</li>
+      <li><code>cloudflareTunnel</code> 是可选段；不配置时请自行运行 cloudflared。启用后卡片可以启动 / 停止 / 重启连接器。</li>
+    </ul>
+
+    <h3>4.2 创建本地根 CA（Windows）</h3>
+    <p>在 PowerShell 中执行。根 CA 私钥保存在当前用户证书存储中，公开证书导出到 <code>tls-root-ca.pem</code>，cloudflared 的 <code>caPool</code> 会用到它。</p>
+    <pre><code>$dshHome = if ($env:DSH_HOME) { $env:DSH_HOME } else { Join-Path $env:USERPROFILE '.dsh' }
+$dataDir = Join-Path $dshHome 'lan-remote'
+New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
+
+$root = New-SelfSignedCertificate `
+  -Subject 'CN=DSH LAN Remote Root CA' `
+  -CertStoreLocation 'Cert:\CurrentUser\My' `
+  -KeyExportPolicy Exportable `
+  -KeyAlgorithm RSA -KeyLength 4096 -HashAlgorithm SHA256 `
+  -KeyUsage CertSign,CrlSign,DigitalSignature `
+  -NotAfter (Get-Date).AddYears(10) `
+  -FriendlyName 'DSH LAN Remote Root CA'
+
+$pem = "-----BEGIN CERTIFICATE-----`n" +
+       [Convert]::ToBase64String($root.RawData, 'InsertLineBreaks') + "`n-----END CERTIFICATE-----`n"
+Set-Content -LiteralPath (Join-Path $dataDir 'tls-root-ca.pem') -Value $pem -Encoding ascii</code></pre>
+
+    <h3>4.3 生成初始源站证书</h3>
+    <p>插件目录里的 <code>scripts/issue-cert.ps1</code> 会用上面的根 CA 签发带 SAN 的叶子证书，并写入 <code>tls.pfx</code> 和 <code>server.cer</code>：</p>
+    <pre><code>powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\issue-cert.ps1 `
+  -ConfigPath "$env:USERPROFILE\.dsh\lan-remote.json"</code></pre>
+    <p>脚本会读取 <code>host</code>、<code>publicUrl</code>、<code>extraHosts</code>、<code>domains</code> 和额外的 <code>-DnsNames</code> / <code>-IpAddresses</code> 生成 SAN。生成后重启 DSH 或重新加载插件，<code>tls.pfx</code> 就会被监听端口使用。</p>
+    <div class="callout">
+      自动“保存并生成证书”和 <code>issue-cert.ps1</code> 目前依赖 Windows PowerShell 与当前用户证书存储中的根 CA。macOS / Linux 可以先用 OpenSSL 生成根 CA 和源站证书，并在配置中使用 <code>tls: { certFile, keyFile }</code>；此时设置卡片的证书生成按钮不可用，但 Tunnel、设备密钥和移动端功能不受影响。
+    </div>
+    <details>
+      <summary>macOS / Linux：OpenSSL 生成源站证书示例</summary>
+      <pre><code>mkdir -p ~/.dsh/lan-remote && cd ~/.dsh/lan-remote
+openssl req -x509 -newkey rsa:4096 -nodes -days 3650 \
+  -keyout root-ca.key -out root-ca.crt -subj "/CN=DshLink Local CA"
+openssl req -newkey rsa:2048 -nodes -keyout origin.key -out origin.csr \
+  -subj "/CN=DshLink Origin"
+cat &gt; origin.ext &lt;&lt;'EOF'
+subjectAltName=DNS:dsh.example.com,DNS:auth.example.com,DNS:login.example.com,IP:192.168.1.50
+extendedKeyUsage=serverAuth
+EOF
+openssl x509 -req -in origin.csr -CA root-ca.crt -CAkey root-ca.key -CAcreateserial \
+  -out origin.crt -days 825 -sha256 -extfile origin.ext</code></pre>
+      <p>配置中改用：</p>
+      <pre><code>"tls": {
+  "certFile": "/Users/you/.dsh/lan-remote/origin.crt",
+  "keyFile": "/Users/you/.dsh/lan-remote/origin.key"
+}</code></pre>
+      <p>Windows 路径请使用 <code>C:/Users/...</code>；cloudflared 的 <code>caPool</code> 指向 <code>root-ca.crt</code>。</p>
+    </details>
+
+    <h3>4.4 在设置卡片中管理证书</h3>
+    <p>设置卡片的 <strong>证书</strong> 标签页只展示一张当前源站证书；升级后首次启动会把当前 <code>server.cer</code> 自动登记为当前证书（如果旧版本登记了多张证书，只保留当前使用的一张并清理其余文件）。</p>
+    <ul>
+      <li><strong>编辑：</strong>在编辑窗口中修改名称、以列表逐条增删 SAN 域名 / IP、设置有效期（1–3650 天）。只改名称不会重签；修改 SAN 或有效期会重新签发同一张证书，并立即替换到 <code>tls.pfxFile</code> / <code>server.cer</code>、重载 HTTPS 监听。</li>
+      <li><strong>从访问入口重新生成：</strong>在“公网访问”卡片点击“保存并生成证书”会用 <code>host</code>、<code>publicUrl</code>（开启公网访问时）、配置文件中的 <code>extraHosts</code> / <code>domains</code> 以及 <code>deviceAccess</code> 的三个主机（开启公网访问时）重新签发同一张证书，保留名称与有效期。</li>
+      <li>证书只保留一张，不再提供新建、切换或删除多张证书的操作。</li>
+    </ul>
+    <p>证书保存在 <code>$DSH_HOME/lan-remote/certificates/&lt;id&gt;.pfx|.cer</code>，名称与有效期等元数据在 <code>$DSH_HOME/lan-remote/certificates.json</code>。当前证书仍同步到配置的 <code>tls.pfxFile</code>，因此 <code>caPool</code> 与现有配置无需修改。</p>
+  </section>
+
+  <section id="website">
+    <h2>5. Cloudflare 网站配置</h2>
+    <p>先把域名交给 Cloudflare 管理，再配置 SSL/TLS 和 DNS。以下操作在 Cloudflare 控制台完成。</p>
+
+    <h3>5.1 添加域名</h3>
+    <ol class="steps">
+      <li>打开 Cloudflare Dashboard，选择 <strong>Add a site</strong>，输入你的域名（例如 <code>example.com</code>），选择 Free 计划。</li>
+      <li>Cloudflare 会给出两个 Nameserver。到域名注册商处把域名的 NS 改成这两个地址，等待域名状态变为 <strong>Active</strong>。</li>
+      <li>进入该域名的 <strong>Overview</strong>，记下 <strong>Zone ID</strong>，填入 <code>lan-remote.json</code> 的 <code>deviceAccess.zoneId</code>。</li>
+      <li>不需要提前手动创建三条 A 记录；稍后用 <code>cloudflared tunnel route dns</code> 创建到 Tunnel 的 CNAME。</li>
+    </ol>
+
+    <h3>5.2 SSL/TLS</h3>
+    <ol class="steps">
+      <li>进入 <strong>SSL/TLS → Overview</strong>，将加密模式设为 <strong>Full (strict)</strong>。不要使用 Flexible。</li>
+      <li>进入 <strong>SSL/TLS → Edge Certificates</strong>，确认 Universal SSL 已启用；打开 <strong>Always Use HTTPS</strong>。</li>
+      <li>建议把最低 TLS 版本设为 1.2 或更高。插件边缘也会对三个公网主机设置 HTTP 308 与 HSTS，但 Cloudflare 层同时开启更稳妥。</li>
+    </ol>
+    <div class="callout">
+      Cloudflare 的公开证书只负责浏览器到 Cloudflare 的 TLS；源站证书由插件自己的根 CA 签发，Tunnel 通过 <code>caPool</code> 校验。两套证书不要混用。
+    </div>
+
+    <h3>5.3 创建 Cloudflare API Token</h3>
+    <p>插件用这个 Token 自动签发和吊销 mTLS 客户端证书。它不需要 WAF / Transform / Zone 设置权限。</p>
+    <ol class="steps">
+      <li>Cloudflare Dashboard → 头像 → <strong>My Profile → API Tokens → Create Token</strong>。</li>
+      <li>选择 <strong>Create Custom Token</strong>。</li>
+      <li>权限只添加一条：<strong>Zone → SSL and Certificates → Edit</strong>。</li>
+      <li>Zone Resources 选择当前域名（<code>example.com</code>）。</li>
+      <li>创建后复制 Token，保存到 <code>lan-remote.json</code> 指定的 <code>apiTokenFile</code>，例如：</li>
+    </ol>
+    <pre><code>Set-Content -LiteralPath "$env:USERPROFILE\.dsh\lan-remote\cf_api_token.txt" `
+  -Value '在这里粘贴仅用于客户端证书的 API Token' -NoNewline -Encoding ascii</code></pre>
+    <p class="muted small">Token 文件只保存在本机；不要把 Token 写进仓库、公开日志或截图。当前卡片不管理 WAF/Transform，需按第 7 节手工配置。</p>
+
+    <h3>5.4 为真实入口启用 mTLS</h3>
+    <ol class="steps">
+      <li>Cloudflare Dashboard → 当前域名 → <strong>SSL/TLS → Client Certificates</strong>。</li>
+      <li>在 <strong>Hosts</strong> 区域点击 <strong>Edit</strong>，输入真实入口的子域名，例如 <code>login</code>（Cloudflare 会自动补上 <code>.example.com</code>）。</li>
+      <li>点击 <strong>Save</strong>。只把 <code>login.example.com</code> 加进去，<strong>不要</strong>添加 <code>dsh.example.com</code> 和 <code>auth.example.com</code>。</li>
+      <li>不要创建“未提供客户端证书就阻止”的 mTLS 规则。普通 iOS Chrome 不使用证书，它需要通过 WebCrypto 设备密钥登录，策略必须让无证书请求到达插件。</li>
+    </ol>
+    <p>插件在设备授权时通过 API Token 创建客户端证书；你不需要手工上传设备证书。真实入口的证书校验由 Cloudflare 完成，插件再读取转发来的叶证书指纹与本地白名单比对。</p>
+    <p class="ref">参考：<a href="https://developers.cloudflare.com/ssl/client-certificates/" target="_blank" rel="noopener noreferrer">Cloudflare Client certificates</a> · <a href="https://developers.cloudflare.com/ssl/client-certificates/enable-mtls/" target="_blank" rel="noopener noreferrer">Enable mTLS</a></p>
+  </section>
+
+  <section id="tunnel">
+    <h2>6. Cloudflare Tunnel 运行与打洞</h2>
+    <p>这里的“打洞”指的是 <strong>Tunnel 出站连接</strong>：<code>cloudflared</code> 从你的电脑主动连接 Cloudflare 边缘，Cloudflare 再把访问请求送回本机。它不需要公网 IP、不需要路由器端口转发，也不暴露插件监听端口到公网。</p>
+
+    <h3>6.1 安装并创建 Tunnel</h3>
+    <p>Windows 可以用 winget 安装 cloudflared：</p>
+    <pre><code>winget install --id Cloudflare.cloudflared</code></pre>
+    <p>macOS 用 Homebrew，Linux 用 Cloudflare 官方仓库安装，命令和路径见文末参考链接。安装后在终端执行：</p>
+    <pre><code>cloudflared tunnel login
+cloudflared tunnel create dsh-remote
+cloudflared tunnel route dns dsh-remote dsh.example.com
+cloudflared tunnel route dns dsh-remote auth.example.com
+cloudflared tunnel route dns dsh-remote login.example.com</code></pre>
+    <p><code>tunnel login</code> 会打开浏览器让你选择域名；<code>tunnel create</code> 会在 <code>%USERPROFILE%\.cloudflared\</code> 生成一个 <code>&lt;Tunnel-UUID&gt;.json</code> 凭据文件。妥善保管，不要提交到仓库。</p>
+
+    <h3>6.2 配置 cloudflared ingress</h3>
+    <p>编辑 <code>C:\Users\&lt;你&gt;\.cloudflared\config.yml</code>。三个主机都回源到插件的本地 TLS 监听；<code>caPool</code> 使用第 4 节导出的根 CA，<code>originServerName</code> 使用证书 SAN 中已有的主机：</p>
+    <pre><code>tunnel: &lt;Tunnel-UUID&gt;
+credentials-file: C:/Users/you/.cloudflared/&lt;Tunnel-UUID&gt;.json
+
+ingress:
+  - hostname: dsh.example.com
+    service: https://192.168.1.50:8788
+    originRequest:
+      originServerName: dsh.example.com
+      caPool: C:/Users/you/.dsh/lan-remote/tls-root-ca.pem
+  - hostname: auth.example.com
+    service: https://192.168.1.50:8788
+    originRequest:
+      originServerName: dsh.example.com
+      caPool: C:/Users/you/.dsh/lan-remote/tls-root-ca.pem
+  - hostname: login.example.com
+    service: https://192.168.1.50:8788
+    originRequest:
+      originServerName: dsh.example.com
+      caPool: C:/Users/you/.dsh/lan-remote/tls-root-ca.pem
+  - service: http_status:404</code></pre>
+    <ul>
+      <li>不要把 <code>service</code> 写成 <code>http://</code>，插件监听的是 TLS。</li>
+      <li><code>originServerName</code> 必须包含在源站证书 SAN 中，否则 cloudflared 会报证书主机名不匹配。</li>
+      <li>不要使用 <code>noTLSVerify: true</code>；正确配置 <code>caPool</code> 才能同时验证源站身份。</li>
+      <li>三条 ingress 都要保留；<code>http_status:404</code> 是最后一条兜底规则。</li>
+    </ul>
+
+    <h3>6.3 让插件托管 cloudflared（推荐）</h3>
+    <p>如果在 <code>lan-remote.json</code> 中启用了 <code>cloudflareTunnel</code>，插件会负责启动、监控和异常重启 cloudflared，并在设置卡片“访问入口”标签里显示运行状态、PID、连接数、最近错误和日志。</p>
+    <pre><code>"cloudflareTunnel": {
+  "managed": true,
+  "autoStart": true,
+  "autoRestart": true,
+  "binary": "C:/Users/you/.dsh/lan-remote/bin/cloudflared.exe",
+  "configFile": "C:/Users/you/.cloudflared/config.yml",
+  "tunnelName": "dsh-remote",
+  "logFile": "C:/Users/you/.dsh/lan-remote/cloudflared/tunnel-service.log"
+}</code></pre>
+    <ul>
+      <li><code>binary</code> 指向实际 cloudflared 可执行文件；也可以使用默认路径 <code>$DSH_HOME/lan-remote/bin/cloudflared(.exe)</code>。</li>
+      <li><code>configFile</code> 指向上面的 <code>config.yml</code>。</li>
+      <li><code>tunnelName</code> 是 <code>cloudflared tunnel run</code> 使用的名字或 UUID。</li>
+      <li>保存配置后重载插件；设置卡片会显示 Tunnel 状态与开关。</li>
+    </ul>
+    <div class="callout blue">
+      如果已经用系统服务运行 cloudflared，就不要同时让插件的 <code>autoStart</code> 再启动一个。二选一：让插件托管，或让 cloudflared 服务运行并把 <code>cloudflareTunnel.managed</code> 设为 <code>false</code>。插件能接管同一配置文件的已运行 cloudflared，但不要主动制造重复进程。
+    </div>
+    <p>手动运行可用于排查：</p>
+    <pre><code>cloudflared tunnel run dsh-remote</code></pre>
+    <p>cloudflared 需要能出站访问 Cloudflare 的 7844 端口（QUIC / UDP，也可回退到 HTTP/2）；普通家庭网络不需要额外放行入站端口。</p>
+  </section>
+
+  <section id="edge">
+    <h2>7. 真实入口：WAF 与请求头转换</h2>
+    <p>真实入口既要拦掉“出示了无效证书”的请求，又要允许“没有证书”的请求到达插件，因为 WebCrypto 设备密钥登录不携带客户端证书。两个规则的分工不同。</p>
+
+    <h3>7.1 WAF：只拦已出示但验证失败的证书</h3>
+    <ol class="steps">
+      <li>Cloudflare Dashboard → 当前域名 → <strong>Security → WAF → Custom rules → Create rule</strong>。</li>
+      <li>Name 可填 <code>Block invalid presented mTLS certificate</code>。</li>
+      <li>表达式填写：</li>
+    </ol>
+    <pre><code>http.host eq "login.example.com"
+and cf.tls_client_auth.cert_presented
+and not cf.tls_client_auth.cert_verified</code></pre>
+    <ol start="4">
+      <li>Action 选择 <strong>Block</strong>，保存并启用。</li>
+    </ol>
+    <div class="callout danger">
+      不要增加 <code>not cf.tls_client_auth.cert_presented</code> 这种“没有证书就拦截”的条件。那会堵死你真实入口的 WebCrypto 设备密钥路径。布尔字段直接使用，不要写成 <code>eq true</code>；否则 Cloudflare 表达式会报错。
+    </div>
+
+    <h3>7.2 把 Cloudflare 验证过的叶证书交给插件</h3>
+    <p>真实入口需要两条独立的 Request Header Transform Rule，顺序必须是先 Remove、再 Set：</p>
+    <ol class="steps">
+      <li>Rules → Transform Rules → <strong>Modify Request Header</strong> → Create rule。</li>
+      <li>规则 1：When 使用 <code>http.host eq "login.example.com"</code>；操作选择 <strong>Remove</strong>，Header name 填 <code>Client-Cert</code>。保存。</li>
+      <li>规则 2：同名条件；操作选择 <strong>Set</strong>，Header name 填 <code>Client-Cert</code>，值选择动态 / 表达式字段 <code>cf.tls_client_auth.cert_rfc9440</code>。保存。</li>
+      <li>确认规则顺序是 Remove 在前、Set 在后。如果同一规则里同时删除和设置同名 Header，Cloudflare 会报“Header names must be unique”。</li>
+    </ol>
+    <p>插件只读取 <code>Client-Cert</code> 中的叶子证书，并校验指纹、有效期和设备白名单。未通过该 Header 请求到插件的访问不会获得真实会话。</p>
+    <p class="ref">参考：<a href="https://developers.cloudflare.com/waf/custom-rules/" target="_blank" rel="noopener noreferrer">WAF custom rules</a> · <a href="https://developers.cloudflare.com/rules/transform/" target="_blank" rel="noopener noreferrer">Transform Rules</a></p>
+  </section>
+
+  <section id="device">
+    <h2>8. 设备授权与登录</h2>
+    <h3>8.1 启动授权窗口</h3>
+    <ol class="steps">
+      <li>在设置卡片进入 <strong>设备授权</strong> 标签，点击 <strong>开始授权（5 分钟）</strong>。</li>
+      <li>卡片会显示二维码、授权码和授权页地址；授权码一次性使用。</li>
+      <li>待授权设备打开授权页或扫码，输入设备名称和授权码，再选择授权方式。</li>
+    </ol>
+    <h3>8.2 两种授权方式</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>方式</th><th>适用浏览器</th><th>说明</th></tr></thead>
+        <tbody>
+          <tr>
+            <td><strong>客户端证书（mTLS）</strong></td>
+            <td>Safari、桌面浏览器等能使用系统客户端证书的浏览器</td>
+            <td>下载并安装 <code>.p12</code>。Cloudflare 在真实入口验证证书，插件校验叶证书指纹。服务器只存证书元数据，不存私钥。</td>
+          </tr>
+          <tr>
+            <td><strong>设备密钥（WebCrypto）</strong></td>
+            <td>iOS Chrome 等不能使用系统证书库的浏览器</td>
+            <td>浏览器生成 ECDSA P-256 密钥对，私钥以不可导出的 <code>CryptoKey</code> 保存在真实入口域名的 IndexedDB；登录时用一次性挑战签名。无需 Cloudflare 客户端证书。</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p>每次授权窗口只登记一台设备。清除站点数据、换浏览器或换设备会丢失设备密钥，需要重新授权；已撤销的设备要清除旧密钥后重新登记。</p>
+    <h3>8.3 登录与切换</h3>
+    <p>设备认证通过后，手机端仍要用“用户名 + 密码”登录。若当前浏览器同时安装了客户端证书并保存了设备密钥，登录页会显示 <strong>授权方式</strong> 下拉框，可在“设备密钥”和“客户端证书”之间切换。</p>
+    <p>iOS Chrome 应选择“设备密钥”；Safari 可使用证书。没有证书的浏览器切到“客户端证书”时，真实入口会按未授权登录走蜜罐，所以在 iOS Chrome 上不要这样选。</p>
+    <h3>8.4 用户与撤销</h3>
+    <ul>
+      <li>在 <strong>远程用户</strong> 标签添加账号、设置操作员 / 只读、停用或删除用户；操作员可以发送、停止、审批和回答问题，只读账号只能查看。</li>
+      <li>在 <strong>设备授权</strong> 标签撤销设备；mTLS 设备会同时尝试吊销 Cloudflare 证书，设备密钥设备会立即失效。</li>
+      <li>初始管理员密码在 <code>$DSH_HOME/lan-remote/bootstrap.txt</code>；使用后重置密码并删除该文件。</li>
+    </ul>
+    <h3>8.5 蜜罐</h3>
+    <p><code>dsh.example.com</code> 默认显示普通登录页，不会把访问者带入真实应用；可在“访问入口”页“公网访问”卡片下方的蜜罐卡片中自行开启或关闭蜜罐，关闭后未通过设备认证的访问和蜜罐域名访问直接返回 403。真实登录页、设备授权页和蜜罐登录页域名可在“公网访问”卡片的“公网登录域名”修改（需已启用 <code>deviceAccess</code>）。后端会随机延迟未授权尝试（0–3000ms）；同一 IP 前 9 次返回普通错误，第 10 次起在配置了提示词时返回提示词。事件日志写入 <code>$DSH_HOME/lan-remote/honeypot.log</code>，只保存字段长度、SHA-256 和特征标记，不保存用户名、密码、UA 等原文；原文隔离在 <code>$DSH_HOME/lan-remote/honeypot-payloads.jsonl</code>（base64 编码），只有点击“查看原始载荷”才通过单条接口取回。隔离文件仍属于敏感数据，只能在受信任的本机查看；不要把原文粘贴给模型或交给会自动读取日志的工具。模型侧只应使用只读工具 <code>lan_remote_honeypot_logs</code> 查询摘要（<code>limit</code> 1–20，<code>onlyInjected</code> 可选），插件会拦截 <code>read</code> / <code>read_image</code> / <code>grep</code> / <code>glob</code> / <code>pwsh</code> / <code>bash</code> / <code>web_fetch</code> / <code>web_search</code> 对隔离载荷文件或载荷接口的直接访问；该拦截只是护栏，硬隔离应使用只含此工具的专用 agent 预设。</p>
+  </section>
+
+  <section id="verify">
+    <h2>9. 验证清单</h2>
+    <ul class="checklist">
+      <li><input type="checkbox" disabled /> <code>cloudflared tunnel run</code> 或设置卡片显示 Tunnel <strong>运行中</strong>，连接数大于 0。</li>
+      <li><input type="checkbox" disabled /> 访问 <code>https://dsh.example.com/</code> 显示蜜罐登录页；无证书请求不会进入真实应用。</li>
+      <li><input type="checkbox" disabled /> 没有授权窗口时访问 <code>https://auth.example.com/</code> 返回 403；开启窗口后显示授权页。</li>
+      <li><input type="checkbox" disabled /> 未授权设备访问 <code>https://login.example.com/</code> 看到的是蜜罐登录页，登录尝试只写入蜜罐事件摘要。</li>
+      <li><input type="checkbox" disabled /> mTLS 设备或设备密钥设备可以通过真实入口的授权和密码登录。</li>
+      <li><input type="checkbox" disabled /> <code>http://dsh.example.com/</code> 返回 308 并跳转到 HTTPS，HTTPS 响应带 HSTS。</li>
+      <li><input type="checkbox" disabled /> Cloudflare mTLS Hosts 只包含真实入口；WAF 规则没有拦截无证书请求。</li>
+      <li><input type="checkbox" disabled /> 卡片中已授权设备列表正确，撤销后旧设备不能继续访问。</li>
+      <li><input type="checkbox" disabled /> <code>cloudflareTunnel</code>、<code>deviceAccess</code>、<code>publicUrl</code> 与 Cloudflare 设置一致。</li>
+      <li><input type="checkbox" disabled /> 初始管理员密码已修改，<code>bootstrap.txt</code> 已删除。</li>
+    </ul>
+  </section>
+
+  <section id="troubleshoot">
+    <h2>10. 故障排查</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>现象</th><th>检查</th></tr></thead>
+        <tbody>
+          <tr><td>Cloudflare Error 1033 / 530 / 404</td><td>cloudflared 没运行或 Tunnel DNS 未创建。看设置卡片 Tunnel 状态和日志；确认三条 <code>cloudflared tunnel route dns</code> 记录存在。</td></tr>
+          <tr><td>Cloudflare 526 / 502</td><td>源站 TLS 验证失败或插件端口不可达。检查 <code>caPool</code> 是否为正确的 <code>tls-root-ca.pem</code>、<code>originServerName</code> 是否在源站证书 SAN 中、<code>service</code> 是否为 <code>https://host:port</code>。</td></tr>
+          <tr><td>真实入口一直显示“用户名或密码错误”</td><td>请求被当作未授权。检查 mTLS Host 是否只包含真实入口、WAF 是否误拦无证书请求、Remove/Set <code>Client-Cert</code> 是否按顺序配置，或设备密钥是否仍在浏览器中。</td></tr>
+          <tr><td>iOS Chrome 无法使用证书</td><td>普通 iOS Chrome 通常不能使用系统安装的 PKCS#12。使用“使用设备密钥”，或改用 Safari。</td></tr>
+          <tr><td>登录页没有“授权方式”</td><td>只有当前浏览器保存了设备密钥才显示该选项。先完成设备密钥授权；如果旧密钥已撤销，清除站点数据后重新授权。</td></tr>
+          <tr><td>授权页返回 403</td><td>5 分钟窗口过期、已手动停止、授权码已使用或错误次数过多。重新点击“开始授权”。</td></tr>
+          <tr><td>Cloudflare API 403</td><td>Token 缺少 <strong>Zone → SSL and Certificates → Edit</strong>，或 <code>zoneId</code> 填错。重新生成 Token 并保存到 <code>apiTokenFile</code>。</td></tr>
+          <tr><td>插件设置页没有 Tunnel 控制</td><td><code>cloudflareTunnel</code> 未配置或 <code>managed</code> 不是 <code>true</code>；修改 <code>lan-remote.json</code> 后重新加载插件。</td></tr>
+          <tr><td>蜜罐第 10 次仍未返回提示词</td><td>提示词为空、同一 IP 未满 10 次，或计数因修改提示词 / 重载插件而清空。</td></tr>
+          <tr><td>设置卡片读取不到设备 / 状态</td><td>确认插件已启用、DSH 本机页面登录者是 owner；查看 DSH 日志中的 <code>lan-remote</code> 条目。</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="callout">
+      如果使用本机 DSH 页面时卡片或按钮不工作，先强制刷新页面（或重启 DSH 窗口）以加载最新客户端代码；然后确认 <code>/m/guide</code> 可在浏览器打开。公开入口和真实入口的主机名不要对调。
+    </div>
+  </section>
+
+  <section id="reference">
+    <h2>11. 配置参考</h2>
+    <p>完整示例（请替换域名、IP、路径和 Token；不要直接把示例密码用于生产）：</p>
+    <pre><code>{
+  "host": "192.168.1.50",
+  "port": 8788,
+  "allowCidrs": ["127.0.0.1/32", "192.168.1.0/24"],
+  "avatar": "a",
+  "avatarSize": 24,
+  "tls": {
+    "pfxFile": "C:/Users/you/.dsh/lan-remote/tls.pfx",
+    "passphrase": "change-this-passphrase"
+  },
+  "publicUrl": "https://login.example.com/",
+  "extraHosts": [
+    "dsh.example.com",
+    "auth.example.com",
+    "login.example.com",
+    "192.168.1.50"
+  ],
+  "deviceAccess": {
+    "enabled": true,
+    "appHost": "login.example.com",
+    "authHost": "auth.example.com",
+    "honeypotHost": "dsh.example.com",
+    "honeypotEnabled": true,
+    "zoneId": "你的 Cloudflare Zone ID",
+    "apiTokenFile": "C:/Users/you/.dsh/lan-remote/cf_api_token.txt",
+    "certValidityDays": 3650,
+    "honeypotPrompt": ""
+  },
+  "cloudflareTunnel": {
+    "managed": true,
+    "autoStart": true,
+    "autoRestart": true,
+    "binary": "C:/Users/you/.dsh/lan-remote/bin/cloudflared.exe",
+    "configFile": "C:/Users/you/.cloudflared/config.yml",
+    "tunnelName": "dsh-remote",
+    "logFile": "C:/Users/you/.dsh/lan-remote/cloudflared/tunnel-service.log"
+  }
+}</code></pre>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>字段</th><th>说明</th></tr></thead>
+        <tbody>
+          <tr><td><code>host</code> / <code>port</code></td><td>插件边缘 TLS 监听地址和端口；host 必须是本机私网 IPv4 字面量；<code>port</code> 可在设置卡片“局域网访问”中修改并立即重新绑定监听。</td></tr>
+          <tr><td><code>lanAccess</code></td><td>局域网访问开关（默认 true）；false 时局域网 Host 请求返回 403，公网设备域名入口不受影响，可在设置卡片中切换并持久化。</td></tr>
+          <tr><td><code>allowCidrs</code></td><td>允许访问边缘的来源 IP / 网段列表，可在设置卡片中逐条增删并实时生效（至少保留一条）。仅 Tunnel 本机回源可用 <code>127.0.0.1/32</code>；局域网直连需加入 LAN 网段。</td></tr>
+          <tr><td><code>tls</code></td><td>源站证书：<code>{pfxFile, passphrase}</code> 或 <code>{certFile, keyFile}</code>；不能缺失。</td></tr>
+          <tr><td><code>publicAccess</code></td><td>公网访问开关；<code>false</code> 时仅局域网访问并停止插件托管的 cloudflared。未设置时按其他公网字段自动推断。</td></tr>
+          <tr><td><code>publicUrl</code></td><td>手机端真实入口，不能填蜜罐主机；保存时自动补全协议与斜杠。</td></tr>
+          <tr><td><code>extraHosts</code></td><td>额外 Host / 域名 / IP 列表（可写 <code>host</code>、<code>host:port</code> 或 IP），用于 Host 白名单和证书 SAN；设置卡片不再提供该列表，直接在配置文件中修改。</td></tr>
+          <tr><td><code>domains</code></td><td>旧版兼容字段，含义同样是 Host 白名单和证书 SAN；设置卡片不再单独显示，但配置文件中保留仍会被读取。</td></tr>
+          <tr><td><code>deviceAccess.*</code></td><td>蜜罐、真实入口、授权入口主机；Cloudflare Zone / Token；证书有效期、蜜罐提示词与 <code>honeypotEnabled</code>（默认 true）。已启用时三个主机和蜜罐开关可在设置卡片中修改并实时生效，Zone / Token 仍改配置文件。</td></tr>
+          <tr><td><code>cloudflareTunnel.*</code></td><td>插件托管的 cloudflared 进程。managed 为 true 时启动；autoStart/autoRestart 可在设置卡片切换。</td></tr>
+          <tr><td><code>avatar</code> / <code>avatarSize</code></td><td>手机端头像预设或自定义头像标记，以及对话页头像大小（24/32/40/48）。</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="muted small">修改卡片无法编辑的字段后，重新加载插件或重启 DSH。</p>
+    <h3>参考链接</h3>
+    <ul class="ref">
+      <li><a href="https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/" target="_blank" rel="noopener noreferrer">Cloudflare Tunnel</a></li>
+      <li><a href="https://developers.cloudflare.com/fundamentals/api/get-started/create-token/" target="_blank" rel="noopener noreferrer">Create a Cloudflare API token</a></li>
+      <li><a href="https://developers.cloudflare.com/ssl/client-certificates/enable-mtls/" target="_blank" rel="noopener noreferrer">Enable mTLS for a host</a></li>
+      <li><a href="https://developers.cloudflare.com/waf/custom-rules/" target="_blank" rel="noopener noreferrer">WAF custom rules</a></li>
+      <li><a href="https://developers.cloudflare.com/rules/transform/" target="_blank" rel="noopener noreferrer">Transform Rules</a></li>
+    </ul>
+  </section>
+
+  <section id="security">
+    <h2>12. 安全清单</h2>
+    <ol>
+      <li>真实入口只接受白名单中的 mTLS 证书，或通过挑战签名验证的设备密钥；不要用“主机名保密”替代设备认证。</li>
+      <li>服务器不保存客户端证书私钥，也不保存 WebCrypto 设备密钥私钥；设备密钥最终以不可导出 CryptoKey 存入浏览器。</li>
+      <li>mTLS Host 仅包含真实入口；真实入口 WAF 允许无证书请求到达插件。</li>
+      <li>不要关闭 Tunnel 的源站证书校验，不要使用 <code>noTLSVerify</code>，不要把 SSL/TLS 模式设为 Flexible。</li>
+      <li>Token、TLS 私钥、<code>cloudflared</code> 凭据 JSON、用户密码、蜜罐事件日志和隔离载荷文件都不要提交到 Git 或公开。</li>
+      <li>蜜罐隔离载荷文件包含明文凭据（虽然经过 base64 编码）；限制为管理员读取，并注意日志轮转和保留时间。</li>
+      <li>定期撤销不用的设备、停用不用的用户、轮换 API Token 和证书；使用独立、强随机密码。</li>
+      <li>公共蜜罐、授权页和真实入口必须使用不同主机；不要把 <code>publicUrl</code> 配成蜜罐主机。</li>
+    </ol>
+  </section>
+
+  <footer class="page-foot">DshLink · 配置指引 · 更新于 2026-12-20。实际界面可能因 Cloudflare 控制台更新略有差异，以 Cloudflare 官方文档和实际页面为准。</footer>
+</main>
+</body>
+</html>

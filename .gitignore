@@ -1,0 +1,8 @@
+node_modules/
+.dev-home/
+preview/new-features/
+*.log
+*.pfx
+*.cer
+.DS_Store
+Thumbs.db

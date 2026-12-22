@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="dark light" />
+<meta name="theme-color" content="#0b0d11" />
+<title>设备授权 · DshLink</title>
+<link rel="stylesheet" href="/auth.css" />
+<script src="/jsQR.js" defer></script>
+<script src="/auth.js" defer></script>
+</head>
+<body>
+<main class="auth-shell">
+  <section class="auth-card" id="authCard">
+    <header class="brand">
+      <span class="brand-mark" aria-hidden="true">DL</span>
+      <div>
+        <h1>设备授权</h1>
+        <p class="brand-sub">DshLink</p>
+      </div>
+    </header>
+
+    <p class="lead">管理员已在 DSH 中开启设备授权窗口。请在下方选择一种授权方式：客户端证书，或设备密钥（适用于 iOS Chrome 等不能使用系统证书的浏览器）。</p>
+    <p id="browserWarning" class="notice" hidden></p>
+
+    <form id="enrollForm" autocomplete="off" novalidate>
+      <label class="field">
+        <span>设备名称</span>
+        <input id="deviceName" name="deviceName" type="text" maxlength="64" placeholder="例如：我的 iPhone" autocapitalize="off" />
+      </label>
+      <label class="field">
+        <span>授权码</span>
+        <input id="code" name="code" type="text" maxlength="24" placeholder="XXXX-XXXX-XXXX" autocapitalize="characters" spellcheck="false" autocomplete="off" />
+      </label>
+      <div class="actions">
+        <button id="submitBtn" class="primary" type="submit">授权并下载证书</button>
+        <button id="deviceKeyBtn" class="secondary" type="button">使用设备密钥（iOS Chrome 推荐）</button>
+        <button id="scanBtn" class="secondary" type="button">扫码填入授权码</button>
+      </div>
+      <p class="device-key-note">设备密钥只保存在当前浏览器中；清除站点数据或更换浏览器后需要重新授权。若本设备同时拥有证书和设备密钥，登录页可选择使用哪一种。</p>
+    </form>
+
+    <div id="error" class="error" role="alert" hidden></div>
+
+    <section id="scanPanel" class="scan" hidden>
+      <video id="scanVideo" muted playsinline></video>
+      <canvas id="scanCanvas" hidden></canvas>
+      <div class="scan-actions">
+        <span class="muted">将管理员屏幕上的二维码放入取景框</span>
+        <button id="scanStop" class="secondary small" type="button">停止扫描</button>
+      </div>
+    </section>
+
+    <section id="success" class="success" hidden>
+      <h2>设备已授权</h2>
+      <p class="ok-line">证书文件已开始下载；如果没有开始，请点击下面的按钮。</p>
+      <dl class="details">
+        <div><dt>设备</dt><dd id="successName"></dd></div>
+        <div><dt>证书有效期至</dt><dd id="successExpires"></dd></div>
+      </dl>
+      <label class="field">
+        <span>安装证书时的密码</span>
+        <input id="installPassword" type="text" readonly />
+      </label>
+      <p class="ok-line">安装证书后，请打开真实登录入口：<a id="successAppUrl" href="#" rel="noopener" target="_blank"></a></p>
+      <div class="actions">
+        <button id="downloadBtn" class="primary" type="button">下载证书文件</button>
+      </div>
+      <div class="install-help">
+        <h3>如何安装</h3>
+        <ul>
+          <li>Windows：双击 <code>.p12</code> 文件，导入到“当前用户”的个人证书存储。</li>
+          <li>macOS：双击 <code>.p12</code> 文件，使用上面的密码导入到登录钥匙串。</li>
+          <li>iOS：若使用 Safari，打开 <code>.p12</code> 并安装证书描述文件；若使用 iOS Chrome，请改用本页的“使用设备密钥”。iOS Chrome 通常无法使用系统安装的客户端证书。</li>
+          <li>Android：打开 <code>.p12</code>，在系统设置中安装为客户端证书；使用 Chrome 时可能需要手动选择证书。</li>
+        </ul>
+        <p>安装完成后，打开上面的真实登录入口；浏览器会使用已安装的证书，不需要再次上传文件。</p>
+      </div>
+    </section>
+
+    <p class="foot">授权窗口只开放 5 分钟，授权码一次性使用；窗口关闭后本页面和接口都返回 403。</p>
+  </section>
+</main>
+</body>
+</html>

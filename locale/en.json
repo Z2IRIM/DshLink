@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "DshLink",
+    "description": "DshLink serves a LAN/public mobile web client over TLS with per-user accounts and roles, Cloudflare Tunnel supervision, dual mTLS client-certificate / WebCrypto device-key authorization, and a honeypot entry; the settings card appears on this plugin's page.",
+    "detail": "docs/DETAIL.md"
+  }
+}

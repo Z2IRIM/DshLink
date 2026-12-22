@@ -1,0 +1,4 @@
+- insert:
+    - id: lan-remote
+      name: dshlink
+      config: {}

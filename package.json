@@ -1,0 +1,66 @@
+{
+  "name": "dshlink",
+  "version": "1.0.0",
+  "author": "Z2IRIM and DeepSeek",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Z2IRIM/DshLink.git"
+  },
+  "homepage": "https://z2irim.github.io/DshLink/",
+  "bugs": {
+    "url": "https://github.com/Z2IRIM/DshLink/issues"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "dshlink",
+    "remote-access",
+    "cloudflare-tunnel",
+    "mtls",
+    "webcrypto",
+    "honeypot"
+  ],
+  "type": "module",
+  "description": "DshLink — remote mobile access for DeepSeek Harness with TLS, per-user roles, Cloudflare Tunnel, mTLS / WebCrypto device authorization, a honeypot entry and a settings card.",
+  "scripts": {
+    "test": "node test/run.mjs"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon-avatar.webp"
+  },
+  "files": [
+    "LICENSE",
+    "index.js",
+    "isolation.js",
+    "device-auth.js",
+    "tunnel.js",
+    "client.js",
+    "cordis.patch.yml",
+    "web",
+    "vendor",
+    "locale",
+    "docs",
+    "deploy",
+    "scripts",
+    "icon-avatar.webp"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-plugin-manager"
+      ]
+    }
+  }
+}

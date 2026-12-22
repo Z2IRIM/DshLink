@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="dark" />
+<title>思考链与调用回执 · 布局预览</title>
+<link rel="stylesheet" href="../web/app.css" />
+<style>
+  html, body { height: auto; }
+  body.preview-body {
+    display: block; min-height: 100vh; margin: 0; padding: 26px 24px 34px; box-sizing: border-box;
+    background: radial-gradient(1200px 600px at 50% -10%, #111827 0, #05070a 58%);
+    font-family: var(--dsw-font); color: #e8ebf2;
+  }
+  .preview-head { max-width: 1080px; margin: 0 auto 24px; }
+  .preview-head h1 { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -.02em; }
+  .preview-head p { margin: 8px 0 0; font-size: 13px; color: #8b94a7; }
+  .preview-note { color: #8b94a7; font-size: 12px; margin-top: 4px; }
+  .preview-grid { display: flex; justify-content: center; align-items: flex-start; gap: 34px; flex-wrap: wrap; max-width: 1080px; margin: 0 auto; }
+  .preview-card { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  .preview-caption { font-size: 12px; color: #a4adbe; letter-spacing: .02em; }
+  .preview-caption strong { color: #e8ebf2; font-weight: 600; }
+  .phone {
+    position: relative; width: 390px; height: 844px; overflow: hidden; border-radius: 38px;
+    border: 1px solid rgba(255, 255, 255, .12); background: #0b0d11;
+    box-shadow: 0 26px 80px rgba(0, 0, 0, .55), inset 0 0 0 1px rgba(255, 255, 255, .02);
+  }
+  .phone .app { width: 390px; max-width: none; height: 844px; border: 0; }
+  .phone .appbar { padding-top: 10px; }
+  .phone .stream { padding-top: 20px; padding-bottom: 18px; gap: 16px; }
+  .phone .composer-wrap { padding-bottom: 12px; }
+  .phone .msg.assistant.turn-group { gap: 0; }
+  .phone .reply-process { margin-top: 4px; }
+  .phone .reply-process > summary { min-height: 28px; }
+  .phone .reply-process > summary .process-summary-text { color: #7f889a; font-size: 12px; }
+  .phone .reply-process[open] > summary .process-summary-text { color: #aeb7c8; }
+
+  /* Proposed expanded content: thinking chain + concise tool receipts. */
+  .reply-process-body { gap: 12px; padding-top: 2px; }
+  .preview-section-title { margin-bottom: 5px; color: #778196; font-size: 11px; font-weight: 600; letter-spacing: .08em; }
+  .preview-think { color: #b0b8c7; font-size: 12.5px; line-height: 1.65; overflow-wrap: anywhere; }
+  .preview-think p { margin: 0 0 7px; }
+  .preview-think p:last-child { margin-bottom: 0; }
+  .preview-receipts { display: flex; flex-direction: column; gap: 5px; }
+  .preview-receipt {
+    display: flex; align-items: center; gap: 7px; min-width: 0; padding: 6px 9px; border-radius: 9px;
+    background: rgba(255, 255, 255, .035); color: #aab3c3; font-size: 11.5px; line-height: 1.35;
+  }
+  .preview-receipt .dot { flex: none; width: 5px; height: 5px; border-radius: 50%; background: #45cf99; }
+  .preview-receipt .dot.running { background: #6aa6ff; }
+  .preview-receipt .name { flex: none; color: #e4e8f1; font-weight: 600; font-family: var(--dsw-mono); font-size: 11px; }
+  .preview-receipt .summary { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #8d97a9; }
+  .preview-receipt .state { flex: none; color: #70cba6; font-size: 10.5px; }
+  .preview-receipt .state.err { color: #ff8b8b; }
+  .preview-receipt .state.run { color: #7db2ff; }
+  .preview-tip { max-width: 1080px; margin: 22px auto 0; color: #778196; font-size: 12px; line-height: 1.7; }
+  .preview-tip b { color: #aab3c3; font-weight: 600; }
+</style>
+</head>
+<body class="preview-body">
+  <div class="preview-head">
+    <h1>思考链与调用回执 · 布局预览</h1>
+    <p>折叠入口在模型回复下方，默认收起；点击后展开思考链和简略调用回执。</p>
+    <p class="preview-note">预览未改动线上代码，仅用于确认布局方向。</p>
+  </div>
+
+  <div class="preview-grid">
+    <section class="preview-card">
+      <div class="preview-caption"><strong>默认折叠</strong> · 回复下方显示一条轻量入口</div>
+      <div class="phone">
+        <div class="app">
+          <header class="appbar">
+            <button type="button" class="icon-btn menu-btn" aria-label="打开会话列表">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+            </button>
+            <div class="title-block">
+              <h1>Deepseek Harness 局域网远程控制工具</h1>
+              <p class="sub"><span class="conn-dot"></span><span>已连接 · 127.0.0.1:55728</span></p>
+            </div>
+            <div class="appbar-actions">
+              <button type="button" class="status-chip"><span class="dot"></span><span>空闲</span></button>
+            </div>
+          </header>
+          <main class="chat">
+            <div class="stream">
+              <div class="msg user">
+                <div class="bubble">把思考过程和工具调用移到回复下面，默认折叠。</div>
+                <div class="msg-time">09:30</div>
+              </div>
+              <div class="msg assistant turn-group">
+                <div class="turn-answer">
+                  <div class="who">
+                    <span class="avatar">DS</span><span class="who-name">DeepSeek</span><span class="who-time">09:31</span>
+                  </div>
+                  <div class="msg-body">
+                    <div class="md">
+                      <p>已处理。进入会话时会先显示加载进度，首屏只加载最近 100 条消息；更早内容会在回翻到顶部时再读取。</p>
+                      <p>思考链和调用回执入口已移到回复下方，默认折叠。</p>
+                    </div>
+                  </div>
+                </div>
+                <details class="turn-process reply-process">
+                  <summary><span class="process-summary-text">思考链与调用回执 · 2 次思考 · 3 次工具调用</span></summary>
+                  <div class="turn-process-body reply-process-body"></div>
+                </details>
+              </div>
+            </div>
+          </main>
+          <div class="composer-wrap">
+            <form class="composer" autocomplete="off">
+              <textarea id="input" rows="1" placeholder="给 DeepSeek 发消息…" aria-label="消息输入框"></textarea>
+              <div class="composer-row">
+                <button type="button" class="round-btn composer-add" aria-label="新建会话">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+                </button>
+                <span class="mode-chip">操作员</span>
+                <span class="spacer"></span>
+                <button type="submit" class="round-btn send-btn" aria-label="发送" disabled>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="preview-card">
+      <div class="preview-caption"><strong>点击展开</strong> · 思考链完整显示，工具调用只显示简略回执</div>
+      <div class="phone">
+        <div class="app">
+          <header class="appbar">
+            <button type="button" class="icon-btn menu-btn" aria-label="打开会话列表">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+            </button>
+            <div class="title-block">
+              <h1>Deepseek Harness 局域网远程控制工具</h1>
+              <p class="sub"><span class="conn-dot"></span><span>已连接 · 127.0.0.1:55728</span></p>
+            </div>
+            <div class="appbar-actions">
+              <button type="button" class="status-chip"><span class="dot"></span><span>空闲</span></button>
+            </div>
+          </header>
+          <main class="chat">
+            <div class="stream">
+              <div class="msg user">
+                <div class="bubble">把思考过程和工具调用移到回复下面，默认折叠。</div>
+                <div class="msg-time">09:30</div>
+              </div>
+              <div class="msg assistant turn-group">
+                <div class="turn-answer">
+                  <div class="who">
+                    <span class="avatar">DS</span><span class="who-name">DeepSeek</span><span class="who-time">09:31</span>
+                  </div>
+                  <div class="msg-body">
+                    <div class="md">
+                      <p>已处理。进入会话时会先显示加载进度，首屏只加载最近 100 条消息；更早内容会在回翻到顶部时再读取。</p>
+                      <p>思考链和调用回执入口已移到回复下方，默认折叠。</p>
+                    </div>
+                  </div>
+                </div>
+                <details class="turn-process reply-process" open>
+                  <summary><span class="process-summary-text">思考链与调用回执 · 2 次思考 · 3 次工具调用</span></summary>
+                  <div class="turn-process-body reply-process-body">
+                    <section>
+                      <div class="preview-section-title">思考链</div>
+                      <div class="preview-think">
+                        <p>先确认现有布局：回复正文保持在上面，折叠入口放在正文之后，避免默认展开占用阅读空间。</p>
+                        <p>展开后分两块：思考链显示思考内容；调用回执只保留工具名、摘要和状态，不显示完整输出。</p>
+                      </div>
+                    </section>
+                    <section>
+                      <div class="preview-section-title">调用回执</div>
+                      <div class="preview-receipts">
+                        <div class="preview-receipt"><span class="dot"></span><span class="name">pwsh</span><span class="summary">检查移动端资源与接口</span><span class="state">完成</span></div>
+                        <div class="preview-receipt"><span class="dot"></span><span class="name">read</span><span class="summary">查看 app.js / app.css</span><span class="state">完成</span></div>
+                        <div class="preview-receipt"><span class="dot"></span><span class="name">preview</span><span class="summary">生成本地布局预览</span><span class="state">完成</span></div>
+                      </div>
+                    </section>
+                  </div>
+                </details>
+              </div>
+            </div>
+          </main>
+          <div class="composer-wrap">
+            <form class="composer" autocomplete="off">
+              <textarea id="input" rows="1" placeholder="给 DeepSeek 发消息…" aria-label="消息输入框"></textarea>
+              <div class="composer-row">
+                <button type="button" class="round-btn composer-add" aria-label="新建会话">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+                </button>
+                <span class="mode-chip">操作员</span>
+                <span class="spacer"></span>
+                <button type="submit" class="round-btn send-btn" aria-label="发送" disabled>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div class="preview-tip">
+    <b>拟实施规则</b>：折叠条始终位于当前模型回复正文之后；默认收起。展开后“思考链”显示完整思考内容，“调用回执”只显示工具名称、简短摘要和状态，不再展示完整工具输出。折叠条会保留次数提示，避免用户不知道里面有什么。
+  </div>
+</body>
+</html>

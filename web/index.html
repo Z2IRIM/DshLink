@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+<meta name="color-scheme" content="dark light" />
+<meta name="theme-color" content="#0b0d11" />
+<link rel="manifest" href="/m/manifest.webmanifest" />
+<link rel="icon" id="favicon" href="/m/avatar" />
+<link rel="apple-touch-icon" id="touchIcon" href="/m/avatar" />
+<link rel="stylesheet" href="/m/app.css?v=20261222ai" />
+<title>DshLink</title>
+</head>
+<body>
+
+<div class="login" id="loginView" hidden>
+  <form class="login-card" id="loginForm" autocomplete="on">
+    <div class="login-brand">
+      <span class="brand-mark" aria-hidden="true"><img src="/m/avatar" alt="" data-avatar-image /></span>
+      <h1>DshLink</h1>
+      <p>通过 DshLink 连接到 DeepSeek Harness</p>
+    </div>
+    <label class="field">
+      <span>用户名</span>
+      <input id="loginUser" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required />
+    </label>
+    <label class="field">
+      <span>密码</span>
+      <input id="loginPass" name="password" type="password" autocomplete="current-password" required />
+    </label>
+    <label class="field" id="loginModeField" hidden>
+      <span>授权方式</span>
+      <select id="loginMode">
+        <option value="device-key">设备密钥</option>
+        <option value="certificate">客户端证书（需已安装证书）</option>
+      </select>
+    </label>
+    <p class="login-error" id="loginError" hidden></p>
+    <button type="submit" class="btn primary login-submit" id="loginSubmit">登录</button>
+    <p class="login-foot"><span class="conn-dot" aria-hidden="true"></span><span id="loginServer"></span></p>
+  </form>
+</div>
+
+<div class="app" id="app" hidden>
+  <aside class="drawer" id="drawer" aria-label="会话列表">
+    <div class="drawer-head">
+      <div>
+        <div class="drawer-title">会话</div>
+        <div class="drawer-sub" id="drawerUser">—</div>
+      </div>
+      <button type="button" class="icon-btn" id="closeDrawer" aria-label="关闭会话列表">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <div class="drawer-tools">
+      <div class="drawer-tools-row">
+        <label class="search">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+          <input id="sessionSearch" type="search" placeholder="搜索会话" aria-label="搜索会话" />
+        </label>
+        <button type="button" class="drawer-action" id="newChatBtn" aria-label="新建对话" title="新建对话">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5H7l-4 3V11.5A8.5 8.5 0 0 1 11.5 3h1A8.5 8.5 0 0 1 21 11.5z"/><path d="M12 8v7M8.5 11.5h7"/></svg>
+        </button>
+        <button type="button" class="drawer-action" id="newWorkspaceBtn" aria-label="新建工作区" title="新建工作区" hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 10v6M9 13h6"/></svg>
+        </button>
+      </div>
+      <div class="drawer-hint" id="drawerHint" hidden></div>
+    </div>
+    <div class="session-list" id="sessionList"></div>
+    <div class="drawer-foot">
+      <button type="button" class="foot-btn" id="settingsBtn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.55-1 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34h.01a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87v.01a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.55 1z"/></svg>
+        连接与账户
+      </button>
+      <span class="foot-version">DshLink</span>
+    </div>
+  </aside>
+
+  <div class="scrim" id="scrim" aria-hidden="true"></div>
+
+  <header class="appbar">
+    <button type="button" class="icon-btn menu-btn" id="menuBtn" aria-label="打开会话列表" aria-expanded="false">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+    </button>
+    <div class="title-block">
+      <h1 id="sessionTitle">DeepSeek Harness</h1>
+      <p class="sub"><span class="conn-dot" id="connDot" aria-hidden="true"></span><span id="connText">连接中…</span><span class="conn-rate" id="connRate" title="当前设备与 DSH 之间的传输速率">↕ 0 B/s</span></p>
+    </div>
+    <div class="appbar-actions">
+      <button type="button" class="status-chip" id="statusChip" aria-label="连接与账户" title="连接与账户">
+        <span class="dot" aria-hidden="true"></span><span id="statusText">空闲</span>
+      </button>
+    </div>
+    <div class="load-progress" id="loadProgress" role="progressbar" aria-label="加载进度" hidden><span></span></div>
+  </header>
+
+  <main class="chat" id="chat">
+    <div class="stream" id="stream"></div>
+  </main>
+
+  <div class="bottom-dock" id="bottomDock">
+  <section class="waterfall" id="waterfallBox" hidden></section>
+
+  <div class="composer-wrap">
+    <div class="composer-status" id="composerStatus">
+      <div class="turnbar" id="turnbar" hidden>
+        <span class="spinner" id="turnSpinner" aria-hidden="true"></span>
+        <span class="turn-done" id="turnDoneIcon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+        </span>
+      </div>
+      <div class="jump-latest-wrap" id="jumpLatestWrap" hidden>
+        <button type="button" class="jump-latest" id="jumpLatestBtn" title="跳转到最新对话" aria-label="跳转到最新对话">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg>
+          <span>最新</span>
+        </button>
+      </div>
+    </div>
+    <div class="goal-tray" id="goalTray" hidden aria-label="当前 Goal"></div>
+    <div class="inbox-tray" id="inboxTray" hidden aria-label="待处理消息"></div>
+    <div class="attachment-tray" id="attachmentTray" hidden></div>
+    <form class="composer" id="composer" autocomplete="off">
+      <textarea id="input" rows="1" placeholder="给 DeepSeek 发消息…" aria-label="消息输入框"></textarea>
+      <div class="composer-row">
+        <button type="button" class="round-btn composer-add" id="composerAttachBtn" aria-label="添加图片或文件" title="添加附件" aria-haspopup="menu" aria-expanded="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+        </button>
+        <button type="button" class="round-btn composer-slash" id="slashBtn" aria-label="模式" title="模式（/）" aria-haspopup="menu" aria-expanded="false" aria-controls="modeMenu">/</button>
+        <span class="spacer"></span>
+        <span class="composer-hint" id="composerHint"></span>
+        <button type="button" class="model-chip" id="modelChip" aria-label="切换模型" title="切换模型" aria-haspopup="dialog" aria-expanded="false" aria-controls="modelSheet" hidden>
+          <span class="model-chip-label" id="modelChipLabel">模型</span>
+          <span class="model-chip-effort" id="modelChipEffort" hidden></span>
+        </button>
+        <button type="button" class="usage-meter" id="usageMeter" aria-label="Token 与上下文使用情况" title="Token 与上下文使用情况" aria-haspopup="dialog" aria-expanded="false" aria-controls="statsPopover" hidden>
+          <svg viewBox="0 0 36 36" aria-hidden="true">
+            <circle class="usage-meter-track" cx="18" cy="18" r="15"></circle>
+            <circle class="usage-meter-arc" id="usageMeterArc" cx="18" cy="18" r="15"></circle>
+          </svg>
+          <span class="usage-meter-value" id="usageMeterValue"></span>
+        </button>
+        <button type="submit" class="round-btn send-btn" id="sendBtn" aria-label="发送" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
+        </button>
+      </div>
+      <div class="composer-menu" id="composerMenu" role="menu" aria-label="添加附件" hidden>
+        <button type="button" class="composer-menu-item" id="addImageBtn" role="menuitem">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.5"/><path d="M21 16l-5-5-4 4-2-2-5 5"/></svg>
+          添加图片
+        </button>
+        <button type="button" class="composer-menu-item" id="addFileBtn" role="menuitem">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg>
+          添加文件
+        </button>
+      </div>
+      <div class="composer-menu mode-menu" id="modeMenu" role="menu" aria-label="模式" hidden>
+        <button type="button" class="composer-menu-item mode-menu-item" id="goalModeBtn" role="menuitemcheckbox" aria-checked="false">
+          <span class="mode-mark" aria-hidden="true"></span>
+          <span class="mode-copy">
+            <span class="mode-label">Goal 模式</span>
+            <span class="mode-desc" id="goalModeDesc">下一条消息作为目标</span>
+          </span>
+        </button>
+        <button type="button" class="composer-menu-item mode-menu-item" id="planModeBtn" role="menuitemcheckbox" aria-checked="false">
+          <span class="mode-mark" aria-hidden="true"></span>
+          <span class="mode-copy">
+            <span class="mode-label">Plan 模式</span>
+            <span class="mode-desc" id="planModeDesc">切换 Plan 模式</span>
+          </span>
+        </button>
+      </div>
+      <input type="file" id="imageInput" accept="image/*" multiple hidden />
+      <input type="file" id="fileInput" multiple hidden />
+    </form>
+    <div class="meter-popover" id="statsPopover" role="dialog" aria-label="Token 与上下文详情" hidden>
+      <div class="meter-popover-head">
+        <span class="meter-popover-title">Token 与上下文</span>
+        <button type="button" class="icon-btn meter-popover-close" id="statsClose" aria-label="关闭详情">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+      <div class="stats-details" id="statsDetails"></div>
+    </div>
+  </div>
+  </div>
+
+  <div class="sheet-scrim" id="sheetScrim" aria-hidden="true"></div>
+  <section class="sheet" id="settingsSheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" hidden>
+    <div class="sheet-grab" aria-hidden="true"></div>
+    <div class="sheet-head">
+      <h2 id="sheetTitle">连接与账户</h2>
+      <button type="button" class="icon-btn" id="sheetClose" aria-label="关闭">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <div class="sheet-body">
+      <div class="conn-card">
+        <span class="conn-dot" aria-hidden="true"></span>
+        <div class="conn-card-main">
+          <div class="conn-card-title" id="sheetStatus">已连接</div>
+          <div class="conn-card-sub" id="sheetOrigin"></div>
+        </div>
+        <button type="button" class="btn ghost" id="reconnectBtn">重新连接</button>
+      </div>
+      <div class="kv"><span>当前用户</span><strong id="sheetUser">—</strong></div>
+      <div class="kv"><span>权限</span><strong id="sheetRole">—</strong></div>
+      <p class="hint">用户由 DSH 桌面端「插件 → DshLink」页面管理。登录态保存在 HttpOnly cookie 中，7 天有效。</p>
+      <button type="button" class="btn ghost danger logout-btn" id="logoutBtn">退出登录</button>
+    </div>
+  </section>
+  <section class="sheet model-sheet" id="modelSheet" role="dialog" aria-modal="true" aria-labelledby="modelSheetTitle" hidden>
+    <div class="sheet-grab" aria-hidden="true"></div>
+    <div class="sheet-head">
+      <h2 id="modelSheetTitle">模型与推理</h2>
+      <button type="button" class="icon-btn" id="modelSheetClose" aria-label="关闭">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <div class="sheet-body" id="modelSheetBody"></div>
+  </section>
+</div>
+
+<div class="file-preview" id="filePreview" hidden role="dialog" aria-modal="true" aria-labelledby="filePreviewName" tabindex="-1">
+  <div class="file-preview-head">
+    <span class="file-preview-name" id="filePreviewName"></span>
+    <div class="file-preview-actions">
+      <button type="button" class="file-preview-btn file-preview-toggle" id="filePreviewToggle" hidden>源码</button>
+      <a class="file-preview-btn file-preview-icon-btn" id="filePreviewDownload" href="#" download aria-label="下载文件" title="下载文件">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0l-4-4m4 4l4-4M5 20h14"/></svg>
+      </a>
+      <button type="button" class="file-preview-btn file-preview-icon-btn file-preview-close" id="filePreviewClose" aria-label="关闭文件预览" title="关闭文件预览">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+  </div>
+  <div class="file-preview-body" id="filePreviewBody"></div>
+</div>
+
+<div class="diff-modal" id="diffModal" hidden role="dialog" aria-modal="true" aria-labelledby="diffModalTitle" tabindex="-1">
+  <div class="diff-modal-head">
+    <button type="button" class="file-preview-btn file-preview-icon-btn diff-nav-btn" id="diffModalPrev" aria-label="上一个改动文件" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+    </button>
+    <div class="diff-modal-title-wrap">
+      <span class="diff-modal-title" id="diffModalTitle"></span>
+      <span class="diff-modal-meta" id="diffModalMeta"></span>
+    </div>
+    <div class="diff-modal-actions">
+      <button type="button" class="file-preview-btn file-preview-icon-btn diff-nav-btn" id="diffModalNext" aria-label="下一个改动文件" hidden>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+      </button>
+      <button type="button" class="file-preview-btn file-preview-icon-btn file-preview-close" id="diffModalClose" aria-label="关闭差异预览" title="关闭差异预览">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+  </div>
+  <div class="diff-modal-body" id="diffModalBody"></div>
+</div>
+
+<div class="image-preview" id="imagePreview" hidden role="dialog" aria-modal="true" aria-label="图片预览">
+  <button type="button" class="image-preview-close" id="imagePreviewClose" aria-label="关闭图片预览">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+  </button>
+  <img id="imagePreviewImg" alt="" draggable="false" />
+  <div class="image-preview-status" id="imagePreviewStatus" hidden>图片加载失败</div>
+</div>
+
+<div class="text-select-layer" id="textSelectLayer" aria-hidden="true"></div>
+<div class="text-select-bar" id="textSelectBar" role="toolbar" aria-label="文本操作" hidden>
+  <button type="button" class="text-select-action" data-text-action="copy">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>
+    <span>复制</span>
+  </button>
+  <button type="button" class="text-select-action" data-text-action="quote">
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M9.7 6.4C7 7.2 5.4 9.4 5.4 12.2V18h5V12.6H7.9c0-1.4.7-2.5 1.6-3l-.8-3.2zm8.1 0c-2.7.8-4.3 3-4.3 5.8V18h5v-5.4h-2.5c0-1.4.7-2.5 1.6-3l-.8-3.2z"/></svg>
+    <span>引用</span>
+  </button>
+</div>
+
+<script src="/m/app.js?v=20261222ai"></script>
+</body>
+</html>

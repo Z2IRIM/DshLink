@@ -1,0 +1,17 @@
+{
+  "name": "DshLink",
+  "short_name": "DshLink",
+  "description": "通过 DshLink 登录并控制 DeepSeek Harness 会话",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0b0d11",
+  "theme_color": "#0b0d11",
+  "icons": [
+    {
+      "src": "/m/avatar",
+      "sizes": "256x256",
+      "purpose": "any"
+    }
+  ]
+}

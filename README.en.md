@@ -1,0 +1,94 @@
+# DshLink
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Release](https://img.shields.io/badge/release-v1.0.0-5b8cff.svg)](CHANGELOG.md)
+[![Website](https://img.shields.io/badge/website-English%20%7C%20中文-9b7cff.svg)](https://z2irim.github.io/DshLink/)
+
+English | [简体中文](README.md)
+
+DshLink is a remote mobile-access plugin for DeepSeek Harness. It serves the complete mobile web client over TLS to phones and other browsers, with independent users, role-based permissions, live sessions, approval/question forwarding, and a **Cloudflare Tunnel + honeypot + 5-minute device authorization + mTLS / WebCrypto** security model.
+
+- Project page (English): <https://z2irim.github.io/DshLink/>
+- Project page (Chinese): <https://z2irim.github.io/DshLink/zh.html>
+- Repository: <https://github.com/Z2IRIM/DshLink>
+- Current version: v1.0.0 ([changelog](CHANGELOG.md))
+
+## Highlights
+
+- **LAN mode**: private IPv4 + TLS + user login. With public access off, nothing needs a domain, DNS record or Cloudflare account.
+- **Public mode**: turn on public access and follow the guided setup for domains, Cloudflare DNS, Tunnel and certificates. The Tunnel is outbound-only — no public IP or port forwarding.
+- **Device authorization**: client certificates (mTLS) for Safari and desktop browsers, or browser-generated WebCrypto device keys for iOS Chrome. Each authorization window lasts five minutes and every code is single-use.
+- **Honeypot entry**: when enabled, unauthorized visitors only see an ordinary login page and attempts are recorded as field-level summaries. Countermeasures can be a configured prompt, IP rate limiting, IP blocking, or none. The raw payloads stay quarantined; the read-only `lan_remote_honeypot_logs` tool returns summaries only.
+- **Mobile client**: sessions, workspaces, live replies, approvals and questions, file and Office previews, changes and diffs, model and reasoning-effort selection, agent-team toggle, goal/plan controls, and a floating-glass composer.
+- **Settings card**: manage users, devices, domains/certificates, Tunnel, honeypot logs, remote appearance and the project About tab from the DshLink plugin panel.
+- **Workspace isolation (optional)**: a `gateway` mode with a separate runtime per user, documented in [docs/ISOLATION.md](docs/ISOLATION.md).
+
+## Installation
+
+Package name: `dshlink`.
+
+1. Get the source directory (or install `dshlink` from the DSH plugin manager once a package registry is configured).
+2. In DSH Desktop open **Plugins → Add plugin** and choose the local source directory containing `package.json` and `cordis.patch.yml`.
+3. Open the DshLink details page and confirm the plugin is enabled.
+4. Use **Remote access settings** below the details page, or open **DshLink** from the left sidebar.
+
+For backwards compatibility, internal data directories, config files, environment variables and the local root CA subject still use the `lan-remote` / `DSH LAN Remote` names.
+
+On first start, when no user exists, an `admin` account is created and its initial password is written to `$DSH_HOME/lan-remote/bootstrap.txt`. Change the password and remove the file after the first login.
+
+## Configuration and deployment
+
+The full guide (Cloudflare domain, Tunnel, mTLS, WAF, header transforms, origin certificates, troubleshooting) is in [docs/GUIDE.md](docs/GUIDE.md), also reachable from the **Setup guide ↗** button in the settings card (`/m/guide`).
+
+Minimal public topology:
+
+| Host (example) | Purpose |
+|---|---|
+| `dsh.example.com` | Honeypot entry (no certificate required) |
+| `auth.example.com` | Device authorization page (no certificate required) |
+| `login.example.com` | Real login entry (mTLS or device key) |
+
+The core config file is `$DSH_HOME/lan-remote.json`. Key Cloudflare constraints:
+
+- Enable mTLS only on the real entry host, not on the honeypot or authorization hosts.
+- The real-entry WAF rule must allow requests without a certificate so WebCrypto device-key mode can reach the plugin.
+- Configure both Remove/Set `Client-Cert` transform rules in order.
+- Tunnel origin must use `https://host:port`, `originServerName` and `caPool` — never skip origin certificate verification.
+- Fields such as `deviceAccess` Zone ID, token path and `cloudflareTunnel` live in the config file and are applied after a plugin reload. Host names and the honeypot switch can be edited in the settings card.
+
+The plugin does **not** bundle `cloudflared`. Install it separately and point `cloudflareTunnel.binary` (default `$DSH_HOME/lan-remote/bin/cloudflared(.exe)`) at the executable. The built-in agent-guided setup prompt includes installation and verification steps.
+
+## Device authorization
+
+- **Client certificate (mTLS)**: Safari, desktop browsers. The authorization page downloads a `.p12`; the server stores certificate metadata only, never the private key.
+- **Device key (WebCrypto)**: iOS Chrome and browsers without a system certificate store. The browser generates an ECDSA P-256 key and stores the non-exportable `CryptoKey` in IndexedDB on the real entry host; login uses a one-time challenge signature.
+- A five-minute window registers one device; the code is single-use. Clearing site data or changing browser/device requires a new authorization.
+
+## Testing
+
+The test suite uses temporary data and self-signed TLS fixtures, without touching machine certificates. Browser UI checks require the dev harness:
+
+```bash
+node test/run.mjs
+node test/dev-server.mjs   # in one terminal
+node test/ui-check.mjs     # in another terminal
+node test/icon-check.mjs
+```
+
+## Known boundaries
+
+- Remote-user prompts are still recorded with the owner source in DSH session logs; per-user attribution relies on `audit.log`.
+- Approval actions support allow-once, deny and hand-back; there is no persistent allow rule.
+- Attachments are one-way in the mobile client; file/terminal panels are not part of the remote UI.
+- Workspace management registers existing host directories only; moving/creating workspace folders still happens on the desktop.
+- Automatic certificate issuance currently targets Windows PowerShell; configure PEM certificates on other platforms.
+- Source certificates are kept as one active certificate at a time.
+- Raw honeypot payloads are quarantined in `honeypot-payloads.jsonl` (base64) and should only be viewed on a trusted local machine.
+
+## Authors
+
+Z2IRIM and DeepSeek
+
+## License
+
+[MIT](LICENSE) © 2026 Z2IRIM and DeepSeek

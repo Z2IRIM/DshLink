@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "DshLink",
+    "description": "DshLink 提供局域网/公网移动端 Web 客户端，使用 TLS、独立用户账号和角色控制，支持 Cloudflare Tunnel、mTLS 客户端证书 / WebCrypto 设备密钥双模式设备授权与蜜罐入口；设置卡片出现在本插件页面。",
+    "detail": "docs/DETAIL.md"
+  }
+}
