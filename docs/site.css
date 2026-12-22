@@ -812,7 +812,7 @@ html[lang="en"] .hero-title-row h1 {
 @media (max-width: 1024px) {
   html { scroll-padding-top: 12px; }
   .site-header { position: static; }
-  .header-inner { flex-wrap: wrap; gap: 10px 14px; padding-top: 10px; padding-bottom: 10px; }
+  .header-inner { flex-wrap: wrap; gap: 10px 14px; padding-top: 14px; padding-bottom: 10px; }
   .main-nav { order: 3; flex: 1 0 100%; overflow-x: auto; padding-bottom: 2px; }
   .header-actions { margin-left: auto; }
   .hero { padding: 62px 0 24px; }
@@ -834,7 +834,7 @@ html[lang="en"] .hero-title-row h1 {
   .wrap { padding: 0 18px; }
   .main-nav { flex-wrap: wrap; overflow-x: visible; row-gap: 2px; }
   .main-nav a { padding: 8px 9px; font-size: 13px; }
-  .hero { padding: 44px 0 20px; }
+  .hero { padding: 56px 0 20px; }
   .hero-title-row { gap: 14px; margin-bottom: 16px; }
   .hero-logo { width: 94px; height: 94px; border-radius: 22px; }
   .hero-title-row h1,
