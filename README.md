@@ -7,7 +7,7 @@
 简体中文 | [English](README.en.md)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Release](https://img.shields.io/badge/release-v1.0.0-5b8cff.svg)](CHANGELOG.md)
+[![Release](https://img.shields.io/badge/release-v1.0.1-5b8cff.svg)](CHANGELOG.md)
 [![Website](https://img.shields.io/badge/website-中文%20%7C%20English-9b7cff.svg)](https://z2irim.github.io/DshLink/zh.html)
 
 DeepSeek Harness 的远程移动端访问插件。通过 TLS 为手机和其他浏览器提供完整的移动端 Web 客户端，支持独立用户、角色权限、实时会话、审批/提问转发，以及 **Cloudflare Tunnel + 蜜罐 + 5 分钟设备授权 + mTLS / WebCrypto 双模式**安全模型。
@@ -15,13 +15,14 @@ DeepSeek Harness 的远程移动端访问插件。通过 TLS 为手机和其他�
 - 项目主页（中文）：<https://z2irim.github.io/DshLink/zh.html>
 - Project page (English): <https://z2irim.github.io/DshLink/>
 - 仓库：<https://github.com/Z2IRIM/DshLink>
-- 当前版本：v1.0.0（[发布说明](CHANGELOG.md)）
+- 当前版本：v1.0.1（[发布说明](CHANGELOG.md)）
 
 - 局域网模式：私有 IPv4 + TLS + 用户登录；设置卡片提供“公网访问”开关，关闭时仅局域网可用，无需配置域名、DNS 或 Cloudflare。
 - 公网模式：打开开关后显示公网配置引导，按步骤配置域名、Cloudflare DNS、Tunnel 与证书；通过 Cloudflare Tunnel 出站打洞，无需公网 IP 或端口转发。
 - 设备认证：客户端证书（Safari/桌面）或浏览器 WebCrypto 设备密钥（iOS Chrome）。
 - 蜜罐入口（可在设置中开启/关闭）：开启时未授权访问只看到普通登录页，尝试记录到只含字段摘要的事件日志。反制方式可在设置卡片中选择：**反制提示词**（配置统计窗口 N 小时、激活次数 M、提示词与发送后行为；同一 IP 在 N 小时内未授权登录失败达到 M 次后把提示词作为登录错误返回，发送后行为可选择仅返回提示词、限流 IP 或屏蔽 IP，后两者使用与对应反制模块相同的设置并在提示词发送后生效）、**限流 IP**（配置 N 小时内访问失败次数 M、限速 K kbps 与限制时长 L 小时；超过失败次数后该 IP 的蜜罐响应按 K kbps 限速 L 小时）、**屏蔽访问 IP**（配置统计窗口 N 小时、触发次数 M 与限制时长 L 秒，同一 IP 在 N 小时内未授权登录失败达到 M 次后，在 L 秒内访问蜜罐入口返回 403）或 **无**（仅记录并返回通用登录失败）。限流/屏蔽的限制时长填写 **9999** 表示永久限制；设置卡片的**黑名单**列出当前被限流或屏蔽的 IP 及到期时间，可逐条“解除”以处理误封，黑名单会持久化并在插件重载后保留。攻击者填写的原文隔离保存在独立载荷文件，仅在设置卡片里逐条手动查看；关闭时未授权访问直接返回 403。
 - 模型查询：DS 只能通过只读工具 `lan_remote_honeypot_logs` 查询蜜罐摘要（`limit` 1–20，`onlyInjected` 可选），工具不返回原文或原文定位符；插件还会拦截 `read` / `read_image` / `grep` / `glob` / `pwsh` / `bash` / `web_fetch` / `web_search` 对隔离载荷文件或载荷接口的直接访问，并注入一段系统提示要求把日志值当数据。拦截是防误用的护栏，不是沙箱；需要硬隔离时，把日志分析放在仅含该工具的专用 agent 预设里，不要授予 shell、文件或网络工具。
+- PC 宽屏布局（移动端）：浏览器可用宽度达到 1000px 及以上时，会话列表固定为左侧栏，顶栏、消息流与输入区使用主区域全宽；消息流、输入区与待处理卡片宽度上限提升到 860px，抽屉遮罩与关闭按钮在宽屏下隐藏；窄屏与平板仍保持原有的居中单列 + 抽屉布局。
 - 可在设置卡片中直接管理用户、设备、域名/证书、Tunnel、蜜罐日志和手机端头像（含动态头像）。
 - 模型切换（移动端）：输入框工具行的模型胶囊显示当前会话的 `modelSelection`（含当前推理强度）；点开“模型与推理”面板可选择提供方 / 模型 / 推理强度（模型与推理强度选项只显示名称，不展示徽标或说明文字），并提供与 DSH 相同的“启用智能体团队协作”开关（子代理团队模式，需会话已激活、仅操作员可切换）；模型提交到 DSH `sessionController.selectModel`，团队协作通过 `POST /m/api/sessions/:id/team` 调用 `agentTeams.setEnabled`，`agentTeam` 投影与桌面端双向同步。
 - 对话操作（移动端侧边栏）：每个会话的「⋯」按钮在其正下方弹出紧凑菜单，提供重命名（`sessionController.rename`）与归档 / 取消归档（`workspaceController.archiveSession / unarchiveSession`，运行中的会话会先确认停止）；已归档会话归入侧边栏「已归档」分组，桌面端的改名、归档变更也会实时同步到侧边栏（REST：`POST /m/api/sessions/:id/archive|unarchive|rename`）。

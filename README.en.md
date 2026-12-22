@@ -5,7 +5,7 @@
 # DshLink
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Release](https://img.shields.io/badge/release-v1.0.0-5b8cff.svg)](CHANGELOG.md)
+[![Release](https://img.shields.io/badge/release-v1.0.1-5b8cff.svg)](CHANGELOG.md)
 [![Website](https://img.shields.io/badge/website-English%20%7C%20中文-9b7cff.svg)](https://z2irim.github.io/DshLink/)
 
 English | [简体中文](README.md)
@@ -15,7 +15,7 @@ DshLink is a remote mobile-access plugin for DeepSeek Harness. It serves the com
 - Project page (English): <https://z2irim.github.io/DshLink/>
 - Project page (Chinese): <https://z2irim.github.io/DshLink/zh.html>
 - Repository: <https://github.com/Z2IRIM/DshLink>
-- Current version: v1.0.0 ([changelog](CHANGELOG.md))
+- Current version: v1.0.1 ([changelog](CHANGELOG.md))
 
 ## Highlights
 
@@ -25,6 +25,7 @@ DshLink is a remote mobile-access plugin for DeepSeek Harness. It serves the com
 - **Honeypot entry**: when enabled, unauthorized visitors only see an ordinary login page and attempts are recorded as field-level summaries. Countermeasures can be a configured prompt (after M failed logins within N hours, with an optional post-send rate limit or IP block using the same settings as those modules), IP rate limiting, IP blocking (after M failed logins within an N-hour window), or none. The raw payloads stay quarantined; the read-only `lan_remote_honeypot_logs` tool returns summaries only.
 - **Mobile client**: sessions, workspaces, live replies, approvals and questions, file and Office previews, changes and diffs, model and reasoning-effort selection, agent-team toggle, goal/plan controls, and a floating-glass composer.
 - **Document preview**: Word, Excel, PowerPoint and PDF files are rendered page-by-page to PNG by the Host `officeKit` and lazy-loaded in the mobile preview, so they work on browsers without an inline PDF viewer. Excel converts to PDF first; page count and page dimensions travel in response headers.
+- **Desktop layout**: at viewport widths of 1000px and above the remote client pins the session list as a left sidebar and uses the remaining width for the app bar, thread and composer (content max-width 860px); narrower screens keep the centered single-column drawer layout.
 - **Settings card**: manage users, devices, domains/certificates, Tunnel, honeypot logs, remote appearance and the project About tab from the DshLink plugin panel.
 - **Workspace isolation (optional)**: a `gateway` mode with a separate runtime per user, documented in [docs/ISOLATION.md](docs/ISOLATION.md).
 

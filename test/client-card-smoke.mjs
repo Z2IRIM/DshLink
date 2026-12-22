@@ -409,7 +409,7 @@ if (appearanceTab) {
     const firstHeroChild = aboutHeroContent?.children?.[0]
     check('about panel shows the logo first in the hero', firstHeroChild?.type === 'img'
       && String(firstHeroChild.props?.src ?? '').startsWith('data:image/webp;base64,'))
-    check('about panel shows project name and version', aboutText.includes('DshLink') && aboutText.includes('v1.0.0'))
+    check('about panel shows project name and version', aboutText.includes('DshLink') && aboutText.includes('v1.0.1'))
     check('about panel shows the project introduction',
       aboutText.includes('DeepSeek Harness 的远程移动端访问插件') && aboutText.includes('MIT License'))
     check('about panel lists the feature highlights',

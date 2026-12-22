@@ -1801,3 +1801,66 @@ button:not(:disabled):active { transform: scale(.95); }
   .press-ripple { display: none !important; }
   .caret { animation: none !important; }
 }
+
+/* ── PC / 桌面宽屏布局 ─────────────────────────────────────
+   1000px 以下保持原来的移动端居中单列；宽屏下会话列表固定为左侧栏，
+   主区域（顶栏、消息流、输入区）使用余下全部宽度。 */
+@media (min-width: 1000px) {
+  :root {
+    --pc-sidebar-width: 288px;
+    --pc-content-width: 860px;
+  }
+  body { display: block; background: var(--bg-base); }
+  html[data-theme="light"] body { background: var(--bg-base); }
+  .app {
+    max-width: none; margin: 0;
+    grid-template-columns: var(--pc-sidebar-width) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-areas: "drawer chat";
+    border-left: 0; border-right: 0;
+  }
+  .drawer {
+    grid-area: drawer;
+    position: relative; top: auto; right: auto; bottom: auto; left: auto;
+    width: auto; margin: 0;
+    transform: none !important;
+    visibility: visible !important;
+    border: 0; border-right: 1px solid var(--border-l1); border-radius: 0;
+    box-shadow: none; background: var(--bg-layer1);
+    transition: none;
+    z-index: 12;
+  }
+  .drawer.open { transform: none; transition: none; will-change: auto; }
+  .drawer.dragging { transform: none; transition: none; }
+  .drawer:not(.open):not(.dragging) .session-item.has-reply .s-meta,
+  .drawer:not(.open):not(.dragging) .s-dot.running { animation-play-state: running; }
+  .drawer-head { padding: 18px 12px 6px 18px; }
+  #closeDrawer { display: none; }
+  .scrim { display: none !important; }
+  .menu-btn { display: none; }
+  .appbar {
+    left: var(--pc-sidebar-width);
+    padding: 10px 18px 10px 16px;
+    padding-top: max(10px, env(safe-area-inset-top));
+  }
+  .bottom-dock { left: var(--pc-sidebar-width); }
+  .composer-wrap { padding-left: 28px; padding-right: 28px; }
+  .stream {
+    max-width: var(--pc-content-width);
+    padding: calc(20px + var(--header-inset, 56px)) 28px calc(30px + var(--dock-inset, 140px));
+    gap: 20px;
+  }
+  .composer,
+  .composer-status,
+  .goal-tray,
+  .inbox-tray,
+  .attachment-tray,
+  .waterfall-inner { max-width: var(--pc-content-width); }
+  .composer { padding: 14px 12px 10px 18px; }
+  .sheet {
+    left: var(--pc-sidebar-width); right: 0;
+    width: min(calc(100% - var(--pc-sidebar-width) - 32px), 560px);
+    margin: 0 auto; transform: none;
+  }
+  .title-block h1 { font-size: 16px; }
+}
