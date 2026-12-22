@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="icon-avatar.webp" alt="DshLink logo" width="240" />
+</p>
+
 # DshLink
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -22,6 +26,7 @@ DshLink is a remote mobile-access plugin for DeepSeek Harness. It serves the com
 - **Mobile client**: sessions, workspaces, live replies, approvals and questions, file and Office previews, changes and diffs, model and reasoning-effort selection, agent-team toggle, goal/plan controls, and a floating-glass composer.
 - **Settings card**: manage users, devices, domains/certificates, Tunnel, honeypot logs, remote appearance and the project About tab from the DshLink plugin panel.
 - **Workspace isolation (optional)**: a `gateway` mode with a separate runtime per user, documented in [docs/ISOLATION.md](docs/ISOLATION.md).
+
 
 ## Installation
 

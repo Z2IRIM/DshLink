@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="icon-avatar.webp" alt="DshLink logo" width="240" />
+</p>
+
 # DshLink
 
 简体中文 | [English](README.en.md)
@@ -37,6 +41,7 @@ DeepSeek Harness 的远程移动端访问插件。通过 TLS 为手机和其他�
 ![配置指引 - 顶部](docs/preview-guide.png)
 
 ![配置指引 - Cloudflare Tunnel 章节](docs/preview-guide-tunnel.png)
+
 
 ## 安装
 
