@@ -42,6 +42,7 @@ DeepSeek Harness 的远程移动端访问插件。通过 TLS 为手机和其他�
 
 ![配置指引 - Cloudflare Tunnel 章节](docs/preview-guide-tunnel.png)
 
+远程端（手机浏览器）各页面示例图见 [preview/remote/README.md](preview/remote/README.md)，全部使用演示数据，由项目自带页面直接生成。
 
 ## 安装
 

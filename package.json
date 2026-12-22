@@ -25,7 +25,8 @@
   "type": "module",
   "description": "DshLink — remote mobile access for DeepSeek Harness with TLS, per-user roles, Cloudflare Tunnel, mTLS / WebCrypto device authorization, a honeypot entry and a settings card.",
   "scripts": {
-    "test": "node test/run.mjs"
+    "test": "node test/run.mjs",
+    "preview:remote": "node test/remote-preview-capture.mjs"
   },
   "exports": {
     ".": "./index.js",

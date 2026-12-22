@@ -27,6 +27,7 @@ DshLink is a remote mobile-access plugin for DeepSeek Harness. It serves the com
 - **Settings card**: manage users, devices, domains/certificates, Tunnel, honeypot logs, remote appearance and the project About tab from the DshLink plugin panel.
 - **Workspace isolation (optional)**: a `gateway` mode with a separate runtime per user, documented in [docs/ISOLATION.md](docs/ISOLATION.md).
 
+Remote-client sample screenshots (demo data only, rendered from the bundled pages): [preview/remote/README.md](preview/remote/README.md).
 
 ## Installation
 
