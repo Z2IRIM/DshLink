@@ -182,8 +182,10 @@ try {
   check('settings normalize legacy seconds-based rate-limit fields to hours',
     res.status === 200 && s.honeypotCountermeasure === 'prompt' && s.honeypotPromptAttempts === 10
       && s.honeypotPrompt === INITIAL_PROMPT
+      && s.honeypotPromptWindowHours === 24 && s.honeypotPromptAfter === 'none'
       && s.honeypotRateLimit?.maxAttempts === 2 && s.honeypotRateLimit?.windowHours === 2
       && s.honeypotRateLimit?.durationHours === 2 && s.honeypotRateLimit?.kbps === 64
+      && s.honeypotBlock?.maxAttempts === 5 && s.honeypotBlock?.windowHours === 1
       && s.honeypotBlock?.durationSeconds === 1,
     JSON.stringify({ c: s.honeypotCountermeasure, p: s.honeypotPromptAttempts, r: s.honeypotRateLimit, b: s.honeypotBlock }))
 
@@ -191,6 +193,11 @@ try {
     ['unknown countermeasure', { honeypotCountermeasure: 'bogus' }],
     ['zero prompt threshold', { honeypotPromptAttempts: 0 }],
     ['fractional prompt threshold', { honeypotPromptAttempts: 1.5 }],
+    ['zero prompt window', { honeypotPromptWindowHours: 0 }],
+    ['fractional prompt window', { honeypotPromptWindowHours: 1.5 }],
+    ['oversized prompt window', { honeypotPromptWindowHours: 8761 }],
+    ['invalid prompt after behavior', { honeypotPromptAfter: 'bogus' }],
+    ['non-string prompt after behavior', { honeypotPromptAfter: 1 }],
     ['zero rate failure limit', { honeypotRateLimit: { maxAttempts: 0 } }],
     ['unsupported rate-limit field', { honeypotRateLimit: { unknown: 1 } }],
     ['oversized rate window', { honeypotRateLimit: { windowHours: 8761 } }],
@@ -198,6 +205,11 @@ try {
     ['zero kbps limit', { honeypotRateLimit: { kbps: 0 } }],
     ['fractional kbps limit', { honeypotRateLimit: { kbps: 1.5 } }],
     ['oversized block duration', { honeypotBlock: { durationSeconds: 604801 } }],
+    ['zero block failure count', { honeypotBlock: { maxAttempts: 0 } }],
+    ['fractional block failure count', { honeypotBlock: { maxAttempts: 1.5 } }],
+    ['oversized block window', { honeypotBlock: { windowHours: 8761 } }],
+    ['unsupported block field', { honeypotBlock: { unknown: 1 } }],
+    ['non-object block settings', { honeypotBlock: 3 }],
     ['non-object rate-limit settings', { honeypotRateLimit: 3 }],
   ]
   for (const [label, body] of invalidUpdates) {
@@ -230,6 +242,118 @@ try {
       && /^[0-9a-f]{16}$/.test(promptEntry?.promptHash ?? '')
       && !res.text.includes(customPrompt),
     JSON.stringify(promptEntry?.countermeasure))
+
+  console.log('--- prompt countermeasure honors its N-hour window ---')
+  res = await patchSettings({
+    honeypotCountermeasure: 'prompt',
+    honeypotPrompt: customPrompt,
+    honeypotPromptAttempts: 2,
+    honeypotPromptWindowHours: 1,
+    honeypotPromptAfter: 'none',
+  })
+  check('prompt window settings are accepted',
+    res.status === 200 && res.data.settings?.honeypotPromptWindowHours === 1
+      && res.data.settings?.honeypotPromptAfter === 'none',
+    res.text.slice(0, 200))
+  const promptWin1 = await login('prompt-win-1', 'pw')
+  const promptWin2 = await withClockShift(3600 * 1000 + 1000, () => login('prompt-win-2', 'pw'))
+  check('prompt threshold resets after the N-hour window elapses',
+    promptWin1.status === 401 && promptWin1.data.error === '用户名或密码错误'
+      && promptWin2.status === 401 && promptWin2.data.error === '用户名或密码错误',
+    `${promptWin1.status}:${promptWin1.data.error} | ${promptWin2.status}:${promptWin2.data.error}`)
+  const promptWin3 = await login('prompt-win-3', 'pw')
+  check('a second failure inside the restarted window returns the prompt',
+    promptWin3.status === 401 && promptWin3.data.error === customPrompt,
+    `${promptWin3.status}:${promptWin3.data.error}`)
+
+  console.log('--- prompt countermeasure with rate-limit IP after send ---')
+  res = await patchSettings({
+    honeypotCountermeasure: 'prompt',
+    honeypotPrompt: customPrompt,
+    honeypotPromptAttempts: 2,
+    honeypotPromptWindowHours: 1,
+    honeypotPromptAfter: 'rateLimit',
+    honeypotRateLimit: { maxAttempts: 1, windowHours: 1, durationHours: 1, kbps: 64 },
+  })
+  check('prompt after-send rate-limit settings are accepted',
+    res.status === 200 && res.data.settings?.honeypotPromptAfter === 'rateLimit'
+      && res.data.settings?.honeypotRateLimit?.maxAttempts === 1,
+    res.text.slice(0, 200))
+  const afterRate1 = await login('after-rate-1', 'pw')
+  const afterRatePage1Start = Date.now()
+  const afterRatePage1 = await visitorPage()
+  const afterRatePage1Ms = Date.now() - afterRatePage1Start
+  check('rate limit is not enforced before the prompt is sent',
+    afterRate1.status === 401 && afterRate1.data.error === '用户名或密码错误'
+      && afterRatePage1.status === 200 && afterRatePage1Ms < 1000,
+    `${afterRate1.status}:${afterRate1.data.error} page=${afterRatePage1.status} in ${afterRatePage1Ms}ms`)
+  const afterRate2 = await login('after-rate-2', 'pw')
+  check('the prompt is sent and the rate limit engages on the same attempt',
+    afterRate2.status === 401 && afterRate2.data.error === customPrompt,
+    `${afterRate2.status}:${afterRate2.data.error}`)
+  res = await getLogs()
+  const afterRateEntry = res.data.entries?.find((entry) => entry.fields?.username?.sha256 === sha256('after-rate-2'))
+  check('prompt after-send rate limit is logged with kbps and expiry',
+    afterRateEntry?.injected === true && afterRateEntry?.countermeasure === 'rateLimit'
+      && afterRateEntry?.kbps === 64 && /^\d{4}-\d{2}-\d{2}T/.test(afterRateEntry?.until ?? ''),
+    JSON.stringify({ i: afterRateEntry?.injected, c: afterRateEntry?.countermeasure, k: afterRateEntry?.kbps, u: afterRateEntry?.until }))
+  res = await request('/m/admin/api/honeypot/blacklist')
+  check('prompt after-send rate limit appears in the blacklist',
+    res.data.entries?.some((entry) => entry.ip === VISITOR_IP && entry.type === 'rateLimit' && entry.kbps === 64),
+    JSON.stringify(res.data.entries))
+  const afterRatePage2Start = Date.now()
+  const afterRatePage2 = await visitorPage()
+  const afterRatePage2Ms = Date.now() - afterRatePage2Start
+  check('honeypot responses are throttled after the prompt-triggered rate limit',
+    afterRatePage2.status === 200 && afterRatePage2.text.includes('<!doctype html>')
+      && afterRatePage2Ms >= 1500 && afterRatePage2Ms < 10000,
+    `${afterRatePage2.status} ${afterRatePage2.text.length} chars in ${afterRatePage2Ms}ms`)
+  await withClockShift(3600 * 1000 + 1000, visitorPage)
+
+  console.log('--- prompt countermeasure with block IP after send ---')
+  res = await patchSettings({
+    honeypotCountermeasure: 'prompt',
+    honeypotPrompt: customPrompt,
+    honeypotPromptAttempts: 2,
+    honeypotPromptWindowHours: 1,
+    honeypotPromptAfter: 'block',
+    honeypotBlock: { maxAttempts: 1, windowHours: 1, durationSeconds: 5 },
+  })
+  check('prompt after-send block settings are accepted',
+    res.status === 200 && res.data.settings?.honeypotPromptAfter === 'block'
+      && res.data.settings?.honeypotBlock?.maxAttempts === 1
+      && res.data.settings?.honeypotBlock?.durationSeconds === 5,
+    res.text.slice(0, 200))
+  const afterBlock1 = await login('after-block-1', 'pw')
+  const afterBlockPage1 = await visitorPage()
+  check('block is not enforced before the prompt is sent',
+    afterBlock1.status === 401 && afterBlock1.data.error === '用户名或密码错误' && afterBlockPage1.status === 200,
+    `${afterBlock1.status}:${afterBlock1.data.error} page=${afterBlockPage1.status}`)
+  const afterBlock2 = await login('after-block-2', 'pw')
+  check('the prompt is sent and the block engages on the same attempt',
+    afterBlock2.status === 401 && afterBlock2.data.error === customPrompt,
+    `${afterBlock2.status}:${afterBlock2.data.error}`)
+  res = await getLogs()
+  const afterBlockEntry = res.data.entries?.find((entry) => entry.fields?.username?.sha256 === sha256('after-block-2'))
+  check('prompt after-send block is logged with expiry',
+    afterBlockEntry?.injected === true && afterBlockEntry?.countermeasure === 'block'
+      && /^\d{4}-\d{2}-\d{2}T/.test(afterBlockEntry?.until ?? ''),
+    JSON.stringify({ i: afterBlockEntry?.injected, c: afterBlockEntry?.countermeasure, u: afterBlockEntry?.until }))
+  const afterBlockPage2 = await visitorPage()
+  check('blocked IP gets HTTP 403 on the honeypot page after the prompt-triggered block',
+    afterBlockPage2.status === 403 && afterBlockPage2.text === 'forbidden',
+    `${afterBlockPage2.status} ${afterBlockPage2.text.slice(0, 60)}`)
+  const afterBlockLogin2 = await login('after-block-3', 'pw')
+  check('blocked IP gets HTTP 403 on login too after the prompt-triggered block',
+    afterBlockLogin2.status === 403, String(afterBlockLogin2.status))
+  res = await request('/m/admin/api/honeypot/blacklist')
+  check('prompt after-send block appears in the blacklist',
+    res.data.entries?.some((entry) => entry.ip === VISITOR_IP && entry.type === 'block'),
+    JSON.stringify(res.data.entries))
+  const afterBlockExpired = await withClockShift(6000, visitorPage)
+  check('prompt-triggered block expires after the configured duration',
+    afterBlockExpired.status === 200 && afterBlockExpired.type.includes('text/html'),
+    `${afterBlockExpired.status} ${afterBlockExpired.type}`)
 
   console.log('--- rate-limit IP (N hours, M failures, L hours, K kbps) ---')
   res = await patchSettings({
@@ -287,27 +411,43 @@ try {
     afterRate.response.status === 200 && afterRate.ms < 1000,
     `${afterRate.response.status} in ${afterRate.ms}ms`)
 
-  console.log('--- block IP ---')
-  res = await patchSettings({ honeypotCountermeasure: 'block', honeypotBlock: { durationSeconds: 5 } })
+  console.log('--- block IP (M failures within N hours, then L seconds) ---')
+  res = await patchSettings({
+    honeypotCountermeasure: 'block',
+    honeypotBlock: { maxAttempts: 3, windowHours: 1, durationSeconds: 5 },
+  })
   check('block settings are accepted',
     res.status === 200 && res.data.settings?.honeypotCountermeasure === 'block'
+      && res.data.settings?.honeypotBlock?.maxAttempts === 3
+      && res.data.settings?.honeypotBlock?.windowHours === 1
       && res.data.settings?.honeypotBlock?.durationSeconds === 5,
     res.text.slice(0, 200))
   const block1 = await login('block-1', 'pw')
-  check('the first attempt is still answered with the generic failure', block1.status === 401, String(block1.status))
+  const block2 = await login('block-2', 'pw')
+  const pageBeforeThreshold = await visitorPage()
+  check('failures below the trigger count are answered generically and not blocked',
+    block1.status === 401 && block2.status === 401 && pageBeforeThreshold.status === 200,
+    `${block1.status} ${block2.status} page=${pageBeforeThreshold.status}`)
+  const block3 = await login('block-3', 'pw')
+  check('the attempt reaching the trigger count is still answered with the generic failure',
+    block3.status === 401, String(block3.status))
   res = await getLogs()
-  const blockEntry = res.data.entries?.find((entry) => entry.fields?.username?.sha256 === sha256('block-1'))
+  const blockEntry = res.data.entries?.find((entry) => entry.fields?.username?.sha256 === sha256('block-3'))
   check('block trigger is logged with the block countermeasure',
     blockEntry?.countermeasure === 'block' && /^\d{4}-\d{2}-\d{2}T/.test(blockEntry?.until ?? ''),
     JSON.stringify({ c: blockEntry?.countermeasure, u: blockEntry?.until }))
+  const belowThresholdEntry = res.data.entries?.find((entry) => entry.fields?.username?.sha256 === sha256('block-2'))
+  check('below-threshold failures are logged without the block countermeasure',
+    belowThresholdEntry?.countermeasure === 'none' && belowThresholdEntry?.until === undefined,
+    JSON.stringify({ c: belowThresholdEntry?.countermeasure, u: belowThresholdEntry?.until }))
   const totalBeforeBlocked = res.data.total
   const pageBlocked = await visitorPage()
   check('blocked IP gets HTTP 403 on the honeypot page',
     pageBlocked.status === 403 && pageBlocked.text === 'forbidden'
       && Number(pageBlocked.headers['retry-after']) >= 1,
     `${pageBlocked.status} ${pageBlocked.text.slice(0, 80)} retry=${pageBlocked.headers['retry-after']}`)
-  const block2 = await login('block-2', 'pw')
-  check('blocked IP gets HTTP 403 on login too', block2.status === 403, String(block2.status))
+  const blockLogin = await login('block-4', 'pw')
+  check('blocked IP gets HTTP 403 on login too', blockLogin.status === 403, String(blockLogin.status))
   res = await getLogs()
   check('requests from a blocked IP are not logged again',
     res.data.total === totalBeforeBlocked,
@@ -317,10 +457,36 @@ try {
     pageAfterBlock.status === 200 && pageAfterBlock.type.includes('text/html'),
     `${pageAfterBlock.status} ${pageAfterBlock.type}`)
 
+  console.log('--- block IP: the failure window expires after N hours ---')
+  res = await patchSettings({
+    honeypotCountermeasure: 'block',
+    honeypotBlock: { maxAttempts: 2, windowHours: 1, durationSeconds: 5 },
+  })
+  check('block window settings are accepted',
+    res.status === 200 && res.data.settings?.honeypotBlock?.maxAttempts === 2
+      && res.data.settings?.honeypotBlock?.windowHours === 1,
+    res.text.slice(0, 200))
+  const window1 = await login('window-1', 'pw')
+  const window2 = await withClockShift(3600 * 1000 + 1000, () => login('window-2', 'pw'))
+  const pageAfterWindow = await visitorPage()
+  check('a failure after the window starts a fresh count and does not block yet',
+    window1.status === 401 && window2.status === 401 && pageAfterWindow.status === 200,
+    `${window1.status} ${window2.status} page=${pageAfterWindow.status}`)
+  const window3 = await login('window-3', 'pw')
+  const pageAfterSecondFailure = await visitorPage()
+  check('reaching the trigger count inside one window blocks the IP again',
+    window3.status === 401 && pageAfterSecondFailure.status === 403,
+    `${window3.status} page=${pageAfterSecondFailure.status}`)
+  await withClockShift(6000, visitorPage)
+
   console.log('--- permanent block, blacklist listing and manual release ---')
-  res = await patchSettings({ honeypotCountermeasure: 'block', honeypotBlock: { durationSeconds: 9999 } })
+  res = await patchSettings({
+    honeypotCountermeasure: 'block',
+    honeypotBlock: { maxAttempts: 1, windowHours: 1, durationSeconds: 9999 },
+  })
   check('block duration 9999 is accepted as permanent',
-    res.status === 200 && res.data.settings?.honeypotBlock?.durationSeconds === 9999,
+    res.status === 200 && res.data.settings?.honeypotBlock?.durationSeconds === 9999
+      && res.data.settings?.honeypotBlock?.maxAttempts === 1,
     res.text.slice(0, 200))
   const permBlock = await login('perm-block-1', 'pw')
   check('permanent block trigger returns the generic failure', permBlock.status === 401, String(permBlock.status))
@@ -415,12 +581,16 @@ try {
     saved.deviceAccess?.honeypotCountermeasure === 'none'
       && saved.deviceAccess?.honeypotPrompt === nonePrompt
       && saved.deviceAccess?.honeypotPromptAttempts === 1
+      && saved.deviceAccess?.honeypotPromptWindowHours === 1
+      && saved.deviceAccess?.honeypotPromptAfter === 'block'
       && saved.deviceAccess?.honeypotRateLimit?.maxAttempts === 1
       && saved.deviceAccess?.honeypotRateLimit?.windowHours === 1
       && saved.deviceAccess?.honeypotRateLimit?.durationHours === 9999
       && saved.deviceAccess?.honeypotRateLimit?.kbps === 64
       && !Object.hasOwn(saved.deviceAccess?.honeypotRateLimit ?? {}, 'windowSeconds')
       && !Object.hasOwn(saved.deviceAccess?.honeypotRateLimit ?? {}, 'durationSeconds')
+      && saved.deviceAccess?.honeypotBlock?.maxAttempts === 1
+      && saved.deviceAccess?.honeypotBlock?.windowHours === 1
       && saved.deviceAccess?.honeypotBlock?.durationSeconds === 9999,
     JSON.stringify(saved.deviceAccess))
   res = await request('/m/admin/api/settings')

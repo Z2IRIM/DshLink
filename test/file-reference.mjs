@@ -19,6 +19,9 @@ await fsp.writeFile(path.join(workspace, 'image.svg'), '<svg xmlns="http://www.w
 await fsp.writeFile(path.join(workspace, 'docs', 'my file.txt'), 'space path\n')
 await fsp.writeFile(path.join(workspace, 'docs', 'literal%20name.txt'), 'literal percent name\n')
 await fsp.writeFile(path.join(workspace, 'report.docx'), 'fake-docx-bytes')
+await fsp.writeFile(path.join(workspace, 'report.pdf'), 'fake-pdf-bytes')
+await fsp.writeFile(path.join(workspace, 'budget.xlsx'), 'fake-xlsx-bytes')
+await fsp.writeFile(path.join(workspace, 'slides.pptx'), 'fake-pptx-bytes')
 await fsp.writeFile(path.join(workspace, 'archive.bin'), Buffer.from([0, 1, 2, 3, 4]))
 await fsp.writeFile(path.join(tmp, 'outside.txt'), 'outside secret\n')
 
@@ -46,10 +49,27 @@ const webServer = {
   getOrigin() { return `http://127.0.0.1:${fakePort}` },
 }
 let officeCall = null
+let imageCall = null
+const fakePng = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0])
 const officeKit = {
   async convert(request) {
     officeCall = request
     return { pdf: Buffer.from('%PDF-1.4 fake conversion') }
+  },
+  async renderImages(request) {
+    imageCall = request
+    const page = Array.isArray(request.pages) ? request.pages[0] : 1
+    return {
+      images: [{ png: fakePng, width: 800, height: 1100, page }],
+      pageCount: 3, dpi: request.dpi, missingFonts: [],
+    }
+  },
+}
+const attachmentStore = {
+  async *readFileStream(ref, signal) {
+    if (signal?.aborted) return
+    if (ref.name === 'budget.xlsx') yield Buffer.from('fake-xlsx-bytes')
+    else yield Buffer.from('fake-attachment-bytes')
   },
 }
 const workspaceChanges = {
@@ -87,6 +107,7 @@ const ctx = {
   on() { return () => {} },
   get(name) {
     if (name === 'officeKit') return officeKit
+    if (name === 'attachments') return attachmentStore
     if (name === 'workspaceChanges') return workspaceChanges
     return undefined
   },
@@ -128,6 +149,8 @@ async function json(res) { return res.json().catch(() => ({})) }
 const ref = (sessionId, rawPath) => `/m/api/sessions/${sessionId}/reference?path=${encodeURIComponent(rawPath)}`
 const rawFile = (sessionId, rawPath) => `/m/api/sessions/${sessionId}/reference-file?path=${encodeURIComponent(rawPath)}`
 const officeFile = (sessionId, rawPath) => `/m/api/sessions/${sessionId}/reference-office?path=${encodeURIComponent(rawPath)}`
+const documentPage = (sessionId, rawPath, page = 1) => `/m/api/sessions/${sessionId}/reference-document-page?path=${encodeURIComponent(rawPath)}&page=${page}`
+const attachmentPage = (sessionId, id, name, bytes, page = 1) => `/m/api/sessions/${sessionId}/document-page?id=${encodeURIComponent(id)}&name=${encodeURIComponent(name)}&bytes=${bytes}&page=${page}`
 
 // 1. metadata + raw content for workspace-relative references
 {
@@ -228,6 +251,74 @@ const officeFile = (sessionId, rawPath) => `/m/api/sessions/${sessionId}/referen
   check('Office source reader returns workspace bytes', Buffer.from(bytes.bytes).toString() === 'fake-docx-bytes')
   const nonOffice = await request(officeFile('s1', 'notes/hello.md'))
   check('non-Office reference rejected by office endpoint', nonOffice.status === 400)
+}
+
+// 5b. Mobile-friendly document page images (Word, PowerPoint, Excel, PDF)
+{
+  imageCall = null
+  const docx = await request(documentPage('s1', 'report.docx', 2))
+  const docxBody = Buffer.from(await docx.arrayBuffer())
+  check('Word reference renders the requested page as PNG', docx.status === 200
+    && docx.headers.get('content-type') === 'image/png'
+    && docx.headers.get('x-document-page') === '2'
+    && docx.headers.get('x-document-page-count') === '3'
+    && docx.headers.get('x-document-width') === '800'
+    && docx.headers.get('x-document-height') === '1100'
+    && docxBody.equals(fakePng)
+    && imageCall?.extension === 'docx' && Array.isArray(imageCall.pages)
+    && imageCall.pages.length === 1 && imageCall.pages[0] === 2
+    && imageCall.maxImages === 1 && imageCall.maxPixels > 0 && imageCall.maxBytes > 0,
+  JSON.stringify({ status: docx.status, extension: imageCall?.extension, pages: imageCall?.pages }))
+  const docxBytes = await imageCall.source.read(new AbortController().signal, 1024)
+  check('Word page source reader returns workspace bytes', Buffer.from(docxBytes.bytes).toString() === 'fake-docx-bytes')
+
+  imageCall = null
+  const pdf = await request(documentPage('s1', 'report.pdf', 1))
+  check('PDF reference renders directly through the image renderer', pdf.status === 200
+    && pdf.headers.get('content-type') === 'image/png'
+    && imageCall?.extension === 'pdf' && imageCall.pages?.[0] === 1,
+  JSON.stringify({ status: pdf.status, extension: imageCall?.extension }))
+
+  officeCall = null
+  imageCall = null
+  const xlsx = await request(documentPage('s1', 'budget.xlsx', 1))
+  check('Excel reference converts to PDF and renders the page image', xlsx.status === 200
+    && xlsx.headers.get('content-type') === 'image/png'
+    && officeCall?.extension === 'xlsx' && imageCall?.extension === 'pdf'
+    && imageCall.pages?.[0] === 1, JSON.stringify({ status: xlsx.status, convert: officeCall?.extension, render: imageCall?.extension }))
+  const xlsxPdf = await imageCall.source.read(new AbortController().signal, 4096)
+  check('Excel render source is the converted PDF', Buffer.from(xlsxPdf.bytes).toString().startsWith('%PDF-1.4'))
+
+  officeCall = null
+  imageCall = null
+  const pptx = await request(attachmentPage('s1', 'att-1', 'slides.pptx', Buffer.byteLength('fake-pptx-bytes'), 1))
+  check('PowerPoint attachment renders the requested page as PNG', pptx.status === 200
+    && pptx.headers.get('content-type') === 'image/png'
+    && imageCall?.extension === 'pptx' && imageCall.pages?.[0] === 1
+    && imageCall.source?.bytes === Buffer.byteLength('fake-pptx-bytes'),
+  JSON.stringify({ status: pptx.status, extension: imageCall?.extension }))
+  const pptxBytes = await imageCall.source.read(new AbortController().signal, 1024)
+  check('PowerPoint attachment source reader returns attachment bytes',
+    Buffer.from(pptxBytes.bytes).toString() === 'fake-attachment-bytes')
+
+  officeCall = null
+  imageCall = null
+  const xlsxAttachment = await request(attachmentPage('s1', 'att-2', 'budget.xlsx', Buffer.byteLength('fake-xlsx-bytes'), 2))
+  check('Excel attachment converts and renders its page', xlsxAttachment.status === 200
+    && officeCall?.extension === 'xlsx' && imageCall?.extension === 'pdf' && imageCall.pages?.[0] === 2)
+
+  check('document page endpoints require a remote session',
+    (await request(documentPage('s1', 'report.docx', 1), { cookie: '' })).status === 401
+    && (await request(attachmentPage('s1', 'att-1', 'slides.pptx', Buffer.byteLength('fake-pptx-bytes')), { cookie: '' })).status === 401)
+  check('invalid page coordinates are rejected',
+    (await request(`/m/api/sessions/s1/reference-document-page?path=report.docx&page=0`)).status === 400
+    && (await request(`/m/api/sessions/s1/reference-document-page?path=report.docx&page=abc`)).status === 400
+    && (await request(`/m/api/sessions/s1/document-page?id=att-1&name=slides.pptx&bytes=15&page=-1`)).status === 400)
+  check('non-document references are rejected by the page endpoint',
+    (await request(documentPage('s1', 'notes/hello.md', 1))).status === 400)
+  check('document page reference authorization matches other references',
+    (await request(documentPage('s1', '../outside.txt', 1))).status === 403
+    && (await request(documentPage('s1', 'missing.pdf', 1))).status === 404)
 }
 
 // 6. Turn workspace changes served by the Host workspaceChanges service

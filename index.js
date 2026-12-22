@@ -129,15 +129,19 @@ const SSE_HEADERS = {
 const PRIVATE_CIDRS = ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '127.0.0.0/8', '169.254.0.0/16']
 
 const HONEYPOT_COUNTERMEASURES = ['prompt', 'rateLimit', 'block', 'none']
+const HONEYPOT_PROMPT_AFTER_VALUES = ['none', 'rateLimit', 'block']
 const HONEYPOT_PERMANENT_DURATION = 9999
 const HONEYPOT_LIMITS = {
   promptChars: 8000,
   promptAttempts: { min: 1, max: 1000, fallback: 10 },
+  promptWindowHours: { min: 1, max: 8760, fallback: 24 },
   rateMaxAttempts: { min: 1, max: 100000, fallback: 5 },
   rateWindowHours: { min: 1, max: 8760, fallback: 1 },
   rateDurationHours: { min: 1, max: 8760, fallback: 1 },
   rateKbps: { min: 1, max: 1000000, fallback: 64 },
   rateLegacySeconds: { min: 1, max: 31536000, fallback: 3600 },
+  blockMaxAttempts: { min: 1, max: 100000, fallback: 5 },
+  blockWindowHours: { min: 1, max: 8760, fallback: 1 },
   blockDurationSeconds: { min: 1, max: 604800, fallback: 3600 },
 }
 const HONEYPOT_MAX_DELAY_MS = 3000
@@ -170,7 +174,13 @@ const MOBILE_PROJECTION_KEYS = [
 ]
 const IMAGE_MEDIA_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
 const OFFICE_EXTENSIONS = new Set(['doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx'])
+const DOCUMENT_EXTENSIONS = new Set(['pdf', ...OFFICE_EXTENSIONS])
+const SPREADSHEET_EXTENSIONS = new Set(['xls', 'xlsx'])
 const MAX_REFERENCE_FILE_BYTES = 50 * 1024 * 1024
+const MAX_DOCUMENT_PAGE_PIXELS = 12_000_000
+const MAX_DOCUMENT_PAGE_DIMENSION = 4096
+const MAX_DOCUMENT_PAGE_BYTES = 16 * 1024 * 1024
+const DOCUMENT_PAGE_DPI = 144
 const FILE_IMAGE_TYPES = new Map([
   ['png', 'image/png'], ['jpg', 'image/jpeg'], ['jpeg', 'image/jpeg'], ['webp', 'image/webp'],
   ['gif', 'image/gif'], ['svg', 'image/svg+xml'], ['bmp', 'image/bmp'], ['ico', 'image/x-icon'],
@@ -192,10 +202,13 @@ const FILE_TEXT_TYPES = new Map([
   ['conf', 'text/plain; charset=utf-8'], ['toml', 'text/plain; charset=utf-8'],
   ['pdf', 'application/pdf'],
 ])
-function fileMimeType(name) {
+function fileExtension(name) {
   const base = String(name).replace(/\\/gu, '/').split('/').pop() ?? ''
   const dot = base.lastIndexOf('.')
-  const ext = dot >= 0 ? base.slice(dot + 1).toLowerCase() : ''
+  return dot >= 0 ? base.slice(dot + 1).toLowerCase() : ''
+}
+function fileMimeType(name) {
+  const ext = fileExtension(name)
   return FILE_IMAGE_TYPES.get(ext) ?? FILE_TEXT_TYPES.get(ext) ?? 'application/octet-stream'
 }
 
@@ -338,6 +351,10 @@ function parseHoneypotSettings(source) {
     }
     prompt = input.honeypotPrompt
   }
+  const promptAfter = input.honeypotPromptAfter === undefined ? 'none' : input.honeypotPromptAfter
+  if (!HONEYPOT_PROMPT_AFTER_VALUES.includes(promptAfter)) {
+    throw new Error(`lan-remote: config.deviceAccess.honeypotPromptAfter must be one of ${HONEYPOT_PROMPT_AFTER_VALUES.join(', ')}`)
+  }
   const rateSource = input.honeypotRateLimit === undefined ? {} : input.honeypotRateLimit
   if (rateSource === null || typeof rateSource !== 'object' || Array.isArray(rateSource)) {
     throw new Error('lan-remote: config.deviceAccess.honeypotRateLimit must be an object')
@@ -378,7 +395,9 @@ function parseHoneypotSettings(source) {
     throw new Error('lan-remote: config.deviceAccess.honeypotBlock must be an object')
   }
   for (const key of Object.keys(blockSource)) {
-    if (key !== 'durationSeconds') throw new Error(`lan-remote: config.deviceAccess.honeypotBlock.${key} is not supported`)
+    if (!['maxAttempts', 'windowHours', 'durationSeconds'].includes(key)) {
+      throw new Error(`lan-remote: config.deviceAccess.honeypotBlock.${key} is not supported`)
+    }
   }
   return {
     honeypotCountermeasure: countermeasure,
@@ -388,6 +407,12 @@ function parseHoneypotSettings(source) {
       'lan-remote: config.deviceAccess.honeypotPromptAttempts',
       HONEYPOT_LIMITS.promptAttempts,
     ),
+    honeypotPromptWindowHours: honeypotBoundedInteger(
+      input.honeypotPromptWindowHours,
+      'lan-remote: config.deviceAccess.honeypotPromptWindowHours',
+      HONEYPOT_LIMITS.promptWindowHours,
+    ),
+    honeypotPromptAfter: promptAfter,
     honeypotRateLimit: {
       maxAttempts: honeypotBoundedInteger(
         rateSource.maxAttempts,
@@ -403,6 +428,16 @@ function parseHoneypotSettings(source) {
       ),
     },
     honeypotBlock: {
+      maxAttempts: honeypotBoundedInteger(
+        blockSource.maxAttempts,
+        'lan-remote: config.deviceAccess.honeypotBlock.maxAttempts',
+        HONEYPOT_LIMITS.blockMaxAttempts,
+      ),
+      windowHours: honeypotBoundedInteger(
+        blockSource.windowHours,
+        'lan-remote: config.deviceAccess.honeypotBlock.windowHours',
+        HONEYPOT_LIMITS.blockWindowHours,
+      ),
       durationSeconds: honeypotDurationSetting(
         blockSource.durationSeconds,
         'lan-remote: config.deviceAccess.honeypotBlock.durationSeconds',
@@ -422,6 +457,12 @@ function honeypotRuntimeSettings(access) {
     promptAttempts: Number.isInteger(source.honeypotPromptAttempts)
       ? source.honeypotPromptAttempts
       : HONEYPOT_LIMITS.promptAttempts.fallback,
+    promptWindowHours: Number.isInteger(source.honeypotPromptWindowHours)
+      ? source.honeypotPromptWindowHours
+      : HONEYPOT_LIMITS.promptWindowHours.fallback,
+    promptAfter: HONEYPOT_PROMPT_AFTER_VALUES.includes(source.honeypotPromptAfter)
+      ? source.honeypotPromptAfter
+      : 'none',
     rateLimit: {
       maxAttempts: Number.isInteger(source.honeypotRateLimit?.maxAttempts)
         ? source.honeypotRateLimit.maxAttempts
@@ -437,6 +478,12 @@ function honeypotRuntimeSettings(access) {
         : HONEYPOT_LIMITS.rateKbps.fallback,
     },
     block: {
+      maxAttempts: Number.isInteger(source.honeypotBlock?.maxAttempts)
+        ? source.honeypotBlock.maxAttempts
+        : HONEYPOT_LIMITS.blockMaxAttempts.fallback,
+      windowHours: Number.isInteger(source.honeypotBlock?.windowHours)
+        ? source.honeypotBlock.windowHours
+        : HONEYPOT_LIMITS.blockWindowHours.fallback,
       durationSeconds: Number.isInteger(source.honeypotBlock?.durationSeconds)
         ? source.honeypotBlock.durationSeconds
         : HONEYPOT_LIMITS.blockDurationSeconds.fallback,
@@ -1163,6 +1210,8 @@ export async function apply(ctx, config = {}) {
       honeypotCountermeasure: currentHoneypot.countermeasure,
       honeypotPrompt: currentHoneypot.prompt,
       honeypotPromptAttempts: currentHoneypot.promptAttempts,
+      honeypotPromptWindowHours: currentHoneypot.promptWindowHours,
+      honeypotPromptAfter: currentHoneypot.promptAfter,
       honeypotRateLimit: { ...currentHoneypot.rateLimit },
       honeypotBlock: { ...currentHoneypot.block },
       deviceAccess: deviceAccessSettingsView(),
@@ -1252,10 +1301,12 @@ export async function apply(ctx, config = {}) {
     const hasHoneypotPrompt = Object.hasOwn(body, 'honeypotPrompt')
     const hasHoneypotCountermeasure = Object.hasOwn(body, 'honeypotCountermeasure')
     const hasHoneypotPromptAttempts = Object.hasOwn(body, 'honeypotPromptAttempts')
+    const hasHoneypotPromptWindowHours = Object.hasOwn(body, 'honeypotPromptWindowHours')
+    const hasHoneypotPromptAfter = Object.hasOwn(body, 'honeypotPromptAfter')
     const hasHoneypotRateLimit = Object.hasOwn(body, 'honeypotRateLimit')
     const hasHoneypotBlock = Object.hasOwn(body, 'honeypotBlock')
     const hasHoneypotSettings = hasHoneypotPrompt || hasHoneypotCountermeasure || hasHoneypotPromptAttempts
-      || hasHoneypotRateLimit || hasHoneypotBlock
+      || hasHoneypotPromptWindowHours || hasHoneypotPromptAfter || hasHoneypotRateLimit || hasHoneypotBlock
     const hasDeviceAccess = Object.hasOwn(body, 'deviceAccess')
     const hasAvatar = Object.hasOwn(body, 'avatar')
     const hasAvatarSize = Object.hasOwn(body, 'avatarSize')
@@ -1263,7 +1314,7 @@ export async function apply(ctx, config = {}) {
     const hasIsolationMode = Object.hasOwn(body, 'isolationMode')
     if (!hasPublic && !hasPublicAccess && !hasLanAccess && !hasPort && !hasAllowCidrs && !hasExtra && !hasDomains && !hasHoneypotSettings
       && !hasDeviceAccess && !hasAvatar && !hasAvatarSize && !hasAssistantName && !hasIsolationMode) {
-      throw clientError(400, 'publicAccess, lanAccess, port, publicUrl, allowCidrs, extraHosts, domains, honeypotCountermeasure, honeypotPrompt, honeypotPromptAttempts, honeypotRateLimit, honeypotBlock, deviceAccess, avatar, avatarSize, assistantName or isolationMode is required')
+      throw clientError(400, 'publicAccess, lanAccess, port, publicUrl, allowCidrs, extraHosts, domains, honeypotCountermeasure, honeypotPrompt, honeypotPromptAttempts, honeypotPromptWindowHours, honeypotPromptAfter, honeypotRateLimit, honeypotBlock, deviceAccess, avatar, avatarSize, assistantName or isolationMode is required')
     }
     let nextIsolationMode = null
     if (hasIsolationMode) {
@@ -1305,6 +1356,13 @@ export async function apply(ctx, config = {}) {
     if (hasHoneypotPrompt && (typeof body.honeypotPrompt !== 'string' || body.honeypotPrompt.length > 8000)) {
       throw clientError(400, 'honeypotPrompt must be a string of at most 8000 characters')
     }
+    if (hasHoneypotPromptWindowHours
+      && (!Number.isInteger(body.honeypotPromptWindowHours) || body.honeypotPromptWindowHours < 1 || body.honeypotPromptWindowHours > 8760)) {
+      throw clientError(400, 'honeypotPromptWindowHours must be an integer from 1 to 8760')
+    }
+    if (hasHoneypotPromptAfter && !HONEYPOT_PROMPT_AFTER_VALUES.includes(body.honeypotPromptAfter)) {
+      throw clientError(400, `honeypotPromptAfter must be one of ${HONEYPOT_PROMPT_AFTER_VALUES.join(', ')}`)
+    }
     if (hasAvatar && (typeof body.avatar !== 'string' || (!AVATAR_IDS.includes(body.avatar) && body.avatar !== AVATAR_CUSTOM))) {
       throw clientError(400, `avatar must be one of ${AVATAR_IDS.join(', ')} or ${AVATAR_CUSTOM}`)
     }
@@ -1328,6 +1386,8 @@ export async function apply(ctx, config = {}) {
     }
     if (hasHoneypotPrompt) honeypotPatch.honeypotPrompt = body.honeypotPrompt
     if (hasHoneypotPromptAttempts) honeypotPatch.honeypotPromptAttempts = body.honeypotPromptAttempts
+    if (hasHoneypotPromptWindowHours) honeypotPatch.honeypotPromptWindowHours = body.honeypotPromptWindowHours
+    if (hasHoneypotPromptAfter) honeypotPatch.honeypotPromptAfter = body.honeypotPromptAfter
     const rawAccess = rawConfig.deviceAccess && typeof rawConfig.deviceAccess === 'object' && !Array.isArray(rawConfig.deviceAccess)
       ? rawConfig.deviceAccess : { enabled: false }
     if (hasHoneypotRateLimit) {
@@ -1424,6 +1484,7 @@ export async function apply(ctx, config = {}) {
     const nextHoneypot = honeypotRuntimeSettings(next.deviceAccess)
     if (JSON.stringify(nextHoneypot) !== JSON.stringify(currentHoneypot)) {
       honeypotAttempts.clear()
+      honeypotAfterAttempts.clear()
       // Keep active restrictions (the blacklist) so a settings tweak cannot
       // silently lift a ban; only restart the failure-count window.
       const stamp = now()
@@ -2899,6 +2960,8 @@ export async function apply(ctx, config = {}) {
 
   // ── unverified-device decoy login / tarpit ──────────────────────────────
   const honeypotAttempts = new Map()
+  // Secondary counter for the block behavior that follows a sent counter prompt.
+  const honeypotAfterAttempts = new Map()
   const honeypotRateWindows = new Map()
   const honeypotBlocks = new Map()
   const honeypotLogFile = path.join(dataDir, 'honeypot.log')
@@ -3023,23 +3086,27 @@ export async function apply(ctx, config = {}) {
     const hadRate = Boolean(rate && rate.limitedUntil > 0)
     if (rate) honeypotRateWindows.delete(ip)
     honeypotAttempts.delete(ip)
+    honeypotAfterAttempts.delete(ip)
     return hadBlock || hadRate
   }
 
-  function recordHoneypotAttempt(ip) {
+  function recordHoneypotAttempt(ip, windowMs = HONEYPOT_ATTEMPT_TTL_MS, store = honeypotAttempts) {
     const stamp = now()
-    let entry = honeypotAttempts.get(ip)
-    if (!entry || stamp - entry.firstAt > HONEYPOT_ATTEMPT_TTL_MS) {
+    let entry = store.get(ip)
+    if (!entry || stamp - entry.firstAt >= windowMs) {
       entry = { count: 0, firstAt: stamp, lastAt: stamp }
-      honeypotAttempts.set(ip, entry)
+      store.set(ip, entry)
     }
     entry.count += 1
     entry.lastAt = stamp
-    if (honeypotAttempts.size > 5000) {
-      for (const [key, value] of honeypotAttempts) {
-        if (stamp - value.lastAt > HONEYPOT_ATTEMPT_TTL_MS) honeypotAttempts.delete(key)
+    if (honeypotAttempts.size > 5000 || honeypotAfterAttempts.size > 5000) {
+      for (const counters of [honeypotAttempts, honeypotAfterAttempts]) {
+        if (counters.size <= 5000) continue
+        for (const [key, value] of counters) {
+          if (stamp - value.lastAt > HONEYPOT_ATTEMPT_TTL_MS) counters.delete(key)
+        }
+        if (counters.size > 10000) counters.clear()
       }
-      if (honeypotAttempts.size > 10000) honeypotAttempts.clear()
     }
     if (honeypotRateWindows.size > 5000 || honeypotBlocks.size > 5000) {
       const windowMs = currentHoneypot.rateLimit.windowHours * 3600 * 1000
@@ -3065,10 +3132,14 @@ export async function apply(ctx, config = {}) {
 
   function honeypotActiveRateLimit(ip, stamp = now()) {
     const entry = honeypotRateWindows.get(ip)
-    return entry && entry.limitedUntil > stamp ? entry.limitedUntil : 0
+    if (!entry) return 0
+    if (entry.limitedUntil > stamp) return entry.limitedUntil
+    // Clear an expired restriction so a later clock check cannot revive it.
+    if (entry.limitedUntil) entry.limitedUntil = 0
+    return 0
   }
 
-  function consumeHoneypotRateLimit(ip, settings, stamp) {
+  function consumeHoneypotRateLimit(ip, settings, stamp, activate = true) {
     const windowMs = settings.windowHours * 3600 * 1000
     let entry = honeypotRateWindows.get(ip)
     if (!entry || stamp - entry.windowStart >= windowMs) {
@@ -3077,6 +3148,12 @@ export async function apply(ctx, config = {}) {
     }
     entry.count += 1
     if (entry.count > settings.maxAttempts) {
+      if (!activate) {
+        // Keep counting until the counter prompt has been sent; the
+        // restriction starts on the first attempt that actually sends it.
+        entry.count = settings.maxAttempts + 1
+        return 0
+      }
       entry.count = 0
       entry.windowStart = stamp
       entry.limitedUntil = stamp + honeypotDurationMs(settings.durationHours, 3600 * 1000)
@@ -3301,12 +3378,15 @@ export async function apply(ctx, config = {}) {
 
   async function completeHoneypotLogin(req, res, ip, certificateReason, rawUsername, rawPassword) {
     const mode = currentHoneypot.countermeasure
+    const promptAfter = mode === 'prompt' ? currentHoneypot.promptAfter : 'none'
     const stamp = now()
-    if (mode === 'block') {
+    if (mode === 'block' || promptAfter === 'block') {
       const blockedUntil = honeypotActiveBlock(ip, stamp)
       if (blockedUntil > 0) return sendHoneypotBlocked(res, blockedUntil, stamp)
     }
-    const activeRateLimitUntil = mode === 'rateLimit' ? honeypotActiveRateLimit(ip, stamp) : 0
+    const activeRateLimitUntil = mode === 'rateLimit' || promptAfter === 'rateLimit'
+      ? honeypotActiveRateLimit(ip, stamp)
+      : 0
     if (activeRateLimitUntil > 0) throttleHoneypotResponse(res, currentHoneypot.rateLimit.kbps)
     const raw = {
       username: typeof rawUsername === 'string' ? rawUsername : '',
@@ -3323,15 +3403,49 @@ export async function apply(ctx, config = {}) {
       captured[name] = raw[name].slice(0, limit)
       fields[name] = honeypotFieldSummary(captured[name], truncated)
     }
-    const attempt = recordHoneypotAttempt(ip)
+    const attemptWindowMs = mode === 'block'
+      ? currentHoneypot.block.windowHours * 3600 * 1000
+      : mode === 'prompt'
+        ? currentHoneypot.promptWindowHours * 3600 * 1000
+        : HONEYPOT_ATTEMPT_TTL_MS
+    const attempt = recordHoneypotAttempt(ip, attemptWindowMs)
     let countermeasure = 'none'
     let injection = ''
     let until = 0
     let restrictionChanged = false
     if (mode === 'prompt') {
-      if (attempt >= currentHoneypot.promptAttempts && currentHoneypot.prompt.trim() !== '') {
+      const promptSent = attempt >= currentHoneypot.promptAttempts && currentHoneypot.prompt.trim() !== ''
+      if (promptSent) {
         countermeasure = 'prompt'
         injection = currentHoneypot.prompt
+      }
+      if (promptAfter === 'rateLimit') {
+        if (activeRateLimitUntil > 0) {
+          countermeasure = 'rateLimit'
+          until = activeRateLimitUntil
+        } else {
+          // Count failures like the rate-limit module, but only engage the
+          // restriction once the counter prompt has actually been sent.
+          until = consumeHoneypotRateLimit(ip, currentHoneypot.rateLimit, stamp, promptSent)
+          if (until > 0) {
+            countermeasure = 'rateLimit'
+            restrictionChanged = true
+            throttleHoneypotResponse(res, currentHoneypot.rateLimit.kbps)
+          }
+        }
+      } else if (promptAfter === 'block') {
+        const blockAttempt = recordHoneypotAttempt(
+          ip,
+          currentHoneypot.block.windowHours * 3600 * 1000,
+          honeypotAfterAttempts,
+        )
+        if (promptSent && blockAttempt >= currentHoneypot.block.maxAttempts) {
+          until = stamp + honeypotDurationMs(currentHoneypot.block.durationSeconds, 1000)
+          honeypotBlocks.set(ip, until)
+          honeypotAfterAttempts.delete(ip)
+          countermeasure = 'block'
+          restrictionChanged = true
+        }
       }
     } else if (mode === 'rateLimit') {
       if (activeRateLimitUntil > 0) {
@@ -3346,10 +3460,15 @@ export async function apply(ctx, config = {}) {
         }
       }
     } else if (mode === 'block') {
-      until = stamp + honeypotDurationMs(currentHoneypot.block.durationSeconds, 1000)
-      honeypotBlocks.set(ip, until)
-      countermeasure = 'block'
-      restrictionChanged = true
+      // Only block once the IP reaches M failed logins within the N-hour window.
+      if (attempt >= currentHoneypot.block.maxAttempts) {
+        until = stamp + honeypotDurationMs(currentHoneypot.block.durationSeconds, 1000)
+        honeypotBlocks.set(ip, until)
+        // Start a fresh failure window after the restriction is applied.
+        honeypotAttempts.delete(ip)
+        countermeasure = 'block'
+        restrictionChanged = true
+      }
     }
     if (restrictionChanged) await persistHoneypotBlacklist()
     const time = new Date().toISOString()
@@ -3485,13 +3604,15 @@ export async function apply(ctx, config = {}) {
 
   async function handleUnverifiedApp(req, res, url, method, certificateReason = null) {
     const visitorIp = honeypotVisitorIp(req)
-    if (currentHoneypot.countermeasure === 'rateLimit') {
+    const mode = currentHoneypot.countermeasure
+    const promptAfter = mode === 'prompt' ? currentHoneypot.promptAfter : 'none'
+    if (mode === 'rateLimit' || promptAfter === 'rateLimit') {
       const stamp = now()
       if (honeypotActiveRateLimit(visitorIp, stamp) > 0) {
         throttleHoneypotResponse(res, currentHoneypot.rateLimit.kbps)
       }
     }
-    if (currentHoneypot.countermeasure === 'block') {
+    if (mode === 'block' || promptAfter === 'block') {
       const stamp = now()
       const blockedUntil = honeypotActiveBlock(visitorIp, stamp)
       if (blockedUntil > 0) return sendHoneypotBlocked(res, blockedUntil, stamp)
@@ -4927,6 +5048,194 @@ Write-Output 'ok'`
     }
   }
 
+  function documentPageNumber(raw) {
+    if (raw === null || raw === '') return 1
+    if (!/^[1-9]\d{0,5}$/u.test(raw)) return null
+    const value = Number(raw)
+    return Number.isSafeInteger(value) ? value : null
+  }
+
+  function documentPreviewUnavailable(officeKit) {
+    return officeKit === undefined || typeof officeKit.renderImages !== 'function'
+  }
+
+  function documentErrorStatus(error) {
+    if (Number.isInteger(error?.status) && error.status >= 400 && error.status <= 599) return error.status
+    const code = typeof error?.code === 'string' ? error.code : ''
+    if (code === 'input-too-large' || code === 'output-too-large') return 413
+    if (code === 'timeout') return 504
+    if (code === 'busy' || code === 'unavailable') return 503
+    if (code === 'unsupported-format' || code === 'invalid-request' || code === 'invalid-document') return 400
+    return 502
+  }
+
+  function sendDocumentPageError(res, error) {
+    if (res.writableEnded) return
+    const code = typeof error?.code === 'string' ? error.code : ''
+    sendJson(res, documentErrorStatus(error), {
+      error: error?.message ?? '文档预览失败',
+      ...(code === '' ? {} : { code }),
+    })
+  }
+
+  function attachmentDocumentSource(store, ref, version, key, bytes) {
+    return {
+      key, version, bytes,
+      read: async (signal, maxBytes) => {
+        const chunks = []
+        let total = 0
+        for await (const chunk of store.readFileStream(ref, signal)) {
+          total += chunk.byteLength
+          if (total > maxBytes) throw clientError(413, '文档超过转换输入大小限制')
+          chunks.push(Buffer.from(chunk))
+        }
+        return { bytes: Buffer.concat(chunks), version }
+      },
+    }
+  }
+
+  function referenceDocumentSource(info, version, key) {
+    return {
+      key, version, bytes: info.stat.size,
+      read: async (signal, maxBytes) => {
+        if (info.stat.size > maxBytes) throw clientError(413, '文档超过转换输入大小限制')
+        const bytes = await fsp.readFile(info.filePath, { signal })
+        if (bytes.byteLength > maxBytes) throw clientError(413, '文档超过转换输入大小限制')
+        return { bytes, version }
+      },
+    }
+  }
+
+  function documentRenderOptions() {
+    return {
+      dpi: DOCUMENT_PAGE_DPI,
+      maxImages: 1,
+      maxPixels: MAX_DOCUMENT_PAGE_PIXELS,
+      maxDimension: MAX_DOCUMENT_PAGE_DIMENSION,
+      maxBytes: MAX_DOCUMENT_PAGE_BYTES,
+    }
+  }
+
+  async function renderDocumentPage(officeKit, extension, source, page, signal) {
+    let renderExtension = extension
+    let renderSource = source
+    if (SPREADSHEET_EXTENSIONS.has(extension)) {
+      // Spreadsheet data areas have no reliable page geometry; convert the
+      // workbook to PDF first, then rasterize the requested page with PDFium.
+      const converted = await officeKit.convert({ extension, priority: 'foreground', source }, signal)
+      const pdf = Buffer.from(converted.pdf)
+      if (pdf.byteLength === 0) throw clientError(502, '文档转换失败')
+      const pdfVersion = createHash('sha256').update(pdf).digest('hex')
+      renderExtension = 'pdf'
+      renderSource = {
+        key: `${source.key}:pdf`,
+        version: `pdf:${pdfVersion}`,
+        bytes: pdf.byteLength,
+        read: async () => ({ bytes: pdf, version: `pdf:${pdfVersion}` }),
+      }
+    }
+    const rendered = await officeKit.renderImages({
+      extension: renderExtension,
+      source: renderSource,
+      pages: [page],
+      ...documentRenderOptions(),
+    }, signal)
+    const pageCount = Number.isInteger(rendered?.pageCount) && rendered.pageCount > 0 ? rendered.pageCount : page
+    if (page > pageCount) throw clientError(404, '文档页面不存在')
+    const images = Array.isArray(rendered?.images) ? rendered.images : []
+    const image = images.find((item) => item?.page === page) ?? (images.length === 1 ? images[0] : undefined)
+    if (!image || !(image.png instanceof Uint8Array) || image.png.byteLength === 0) {
+      throw clientError(502, '文档页面渲染失败')
+    }
+    return {
+      png: Buffer.from(image.png),
+      width: Number.isInteger(image.width) && image.width > 0 ? image.width : 0,
+      height: Number.isInteger(image.height) && image.height > 0 ? image.height : 0,
+      page,
+      pageCount,
+      label: typeof image.sheet === 'string' ? image.sheet : '',
+    }
+  }
+
+  function sendDocumentPageImage(res, rendered) {
+    res.writeHead(200, {
+      'content-type': 'image/png',
+      'content-length': rendered.png.byteLength,
+      'cache-control': 'private, no-store',
+      'x-content-type-options': 'nosniff',
+      'x-document-page': String(rendered.page),
+      'x-document-page-count': String(rendered.pageCount),
+      'x-document-width': String(rendered.width),
+      'x-document-height': String(rendered.height),
+      ...(rendered.label === '' ? {} : { 'x-document-label': encodeURIComponent(rendered.label) }),
+    })
+    res.end(rendered.png)
+  }
+
+  async function sessionDocumentPage(req, res, sessionId, url) {
+    const attachmentId = url.searchParams.get('id') ?? ''
+    const name = url.searchParams.get('name') ?? ''
+    const bytes = Number(url.searchParams.get('bytes'))
+    const page = documentPageNumber(url.searchParams.get('page'))
+    const extension = fileExtension(name)
+    if (page === null || attachmentId === '' || name === '' || !Number.isInteger(bytes) || bytes <= 0
+      || !DOCUMENT_EXTENSIONS.has(extension)) {
+      return sendJson(res, 400, { error: 'invalid document reference' })
+    }
+    if (bytes > MAX_REFERENCE_FILE_BYTES) {
+      return sendJson(res, 413, { error: `文档超过 ${Math.round(MAX_REFERENCE_FILE_BYTES / 1024 / 1024)} MB，无法在远程端预览` })
+    }
+    const officeKit = ctx.get('officeKit')
+    const store = ctx.get('attachments')
+    if (documentPreviewUnavailable(officeKit) || store === undefined) {
+      return sendJson(res, 501, { error: '文档预览服务不可用', code: 'unavailable' })
+    }
+    const ref = { attachmentId, name, bytes }
+    const version = `${attachmentId}|${name}|${bytes}`
+    const key = `lan-remote:document:${version}`
+    const source = attachmentDocumentSource(store, ref, version, key, bytes)
+    const ac = new AbortController()
+    res.on('close', () => { if (!res.writableEnded) ac.abort() })
+    try {
+      const rendered = await renderDocumentPage(officeKit, extension, source, page, ac.signal)
+      if (ac.signal.aborted || res.writableEnded) return
+      sendDocumentPageImage(res, rendered)
+    } catch (error) {
+      if (ac.signal.aborted || res.writableEnded) return
+      sendDocumentPageError(res, error)
+    }
+  }
+
+  async function sessionReferenceDocumentPage(req, res, sessionId, url) {
+    const page = documentPageNumber(url.searchParams.get('page'))
+    if (page === null) return sendJson(res, 400, { error: '无效的页码' })
+    const info = await resolveSessionReference(sessionId, url.searchParams.get('path'))
+    const extension = fileExtension(info.name)
+    if (!DOCUMENT_EXTENSIONS.has(extension)) {
+      return sendJson(res, 400, { error: 'unsupported document file reference' })
+    }
+    if (info.stat.size > MAX_REFERENCE_FILE_BYTES) {
+      return sendJson(res, 413, { error: `文档超过 ${Math.round(MAX_REFERENCE_FILE_BYTES / 1024 / 1024)} MB，无法在远程端预览` })
+    }
+    const officeKit = ctx.get('officeKit')
+    if (documentPreviewUnavailable(officeKit)) {
+      return sendJson(res, 501, { error: '文档预览服务不可用', code: 'unavailable' })
+    }
+    const version = `${info.stat.size}|${Math.trunc(info.stat.mtimeMs)}`
+    const key = `lan-remote:document-ref:${createHash('sha256').update(info.filePath).digest('hex').slice(0, 24)}`
+    const source = referenceDocumentSource(info, version, key)
+    const ac = new AbortController()
+    res.on('close', () => { if (!res.writableEnded) ac.abort() })
+    try {
+      const rendered = await renderDocumentPage(officeKit, extension, source, page, ac.signal)
+      if (ac.signal.aborted || res.writableEnded) return
+      sendDocumentPageImage(res, rendered)
+    } catch (error) {
+      if (ac.signal.aborted || res.writableEnded) return
+      sendDocumentPageError(res, error)
+    }
+  }
+
   async function sessionOffice(req, res, sessionId, url) {
     const attachmentId = url.searchParams.get('id') ?? ''
     const name = url.searchParams.get('name') ?? ''
@@ -5467,7 +5776,7 @@ Write-Output 'ok'`
       }
     }
 
-    const match = pathname.match(/^\/m\/api\/sessions\/([^/]+)(?:\/(stream|history|stats|upload|prompt|cancel|rename|projections|plan|goal|team|image|file|office|queue|model|archive|unarchive|reference|reference-file|reference-office|changes-summary|changes-diff))?$/)
+    const match = pathname.match(/^\/m\/api\/sessions\/([^/]+)(?:\/(stream|history|stats|upload|prompt|cancel|rename|projections|plan|goal|team|image|file|office|document-page|queue|model|archive|unarchive|reference|reference-file|reference-office|reference-document-page|changes-summary|changes-diff))?$/)
     if (match) {
       const sessionId = decodeURIComponent(match[1])
       const action = match[2]
@@ -5480,9 +5789,11 @@ Write-Output 'ok'`
       if (action === 'image' && method === 'GET') return sessionImage(req, res, sessionId, url)
       if (action === 'file' && method === 'GET') return sessionFile(req, res, sessionId, url)
       if (action === 'office' && method === 'GET') return sessionOffice(req, res, sessionId, url)
+      if (action === 'document-page' && method === 'GET') return sessionDocumentPage(req, res, sessionId, url)
       if (action === 'reference' && method === 'GET') return sessionReference(req, res, sessionId, url)
       if (action === 'reference-file' && method === 'GET') return sessionReferenceFile(req, res, sessionId, url)
       if (action === 'reference-office' && method === 'GET') return sessionReferenceOffice(req, res, sessionId, url)
+      if (action === 'reference-document-page' && method === 'GET') return sessionReferenceDocumentPage(req, res, sessionId, url)
       if (action === 'changes-summary' && method === 'GET') return sessionChangesSummary(req, res, sessionId, url)
       if (action === 'changes-diff' && method === 'GET') return sessionChangesDiff(req, res, sessionId, url)
       if (action === 'projections' && method === 'GET') {

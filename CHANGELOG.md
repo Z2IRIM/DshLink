@@ -2,6 +2,14 @@
 
 All notable changes to DshLink are documented in this file.
 
+## [Unreleased] — 2026-12-22
+
+### Added
+
+- Mobile document previews for Word (`doc`/`docx`), Excel (`xls`/`xlsx`), PowerPoint (`ppt`/`pptx`) and PDF. The Host `officeKit` renders one page at a time to PNG through `document-page` / `reference-document-page`, and the remote client lazily loads pages as they scroll into view. Excel workbooks convert to PDF before rasterizing; page counts and dimensions arrive as response headers. Hosts without image rendering fall back to the existing iframe preview.
+- Honeypot "block IP" countermeasure now takes a trigger count: `honeypotBlock.maxAttempts` (default 5) failed logins within `honeypotBlock.windowHours` (default 1) before the IP is blocked for `durationSeconds`. The settings card exposes both fields; configurations saved before this change fall back to the defaults.
+- Honeypot "counter prompt" now has an explicit `honeypotPromptWindowHours` window (default 24 hours) next to `honeypotPromptAttempts`, plus a post-send behavior `honeypotPromptAfter` (`none` / `rateLimit` / `block`, default `none`). When rate-limit or block is selected, the prompt settings card shows the same settings as that module and applies the restriction once the prompt has been sent.
+
 ## [1.0.0] — 2026-12-22
 
 First public release. DshLink is released under the MIT License by Z2IRIM and DeepSeek.

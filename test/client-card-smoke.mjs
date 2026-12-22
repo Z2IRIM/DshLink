@@ -216,9 +216,10 @@ if (appearanceTab) {
     check('honeypot countermeasure selector offers all four modes',
       Boolean(countermeasureSelect)
         && ['反制提示词', '限流 IP', '屏蔽访问 IP', '无（仅记录）'].every((label) => countermeasureText.includes(label)))
-    check('prompt mode shows activation count and prompt fields',
+    check('prompt mode shows window, activation count and prompt fields',
       text.includes('激活次数') && text.includes('反制提示词')
         && tunnelData.inputs.some((input) => input.props?.['aria-label'] === '反制提示词激活次数')
+        && tunnelData.inputs.some((input) => input.props?.['aria-label'] === '反制提示词统计窗口小时数')
         && tunnelData.buttons.some((button) => nodeText(button).includes('保存反制设置')))
     const renderWithCountermeasure = (value) => {
       resetHooks()
@@ -228,6 +229,26 @@ if (appearanceTab) {
       resetHooks()
       return collect(component())
     }
+    const promptAfterData = renderWithCountermeasure('prompt')
+    const afterSelect = promptAfterData.selects.find((sel) => sel.props?.['aria-label'] === '反制提示词发送后行为')
+    check('prompt mode offers none, rate-limit IP and block IP after send',
+      Boolean(afterSelect)
+        && ['无（仅返回提示词）', '限流 IP', '屏蔽 IP'].every((label) => nodeText(afterSelect).includes(label)))
+    if (afterSelect) afterSelect.props.onChange({ target: { value: 'rateLimit' } })
+    resetHooks()
+    const promptRateData = collect(component())
+    check('prompt after-send rate limit shows the same rate-limit settings',
+      ['限流统计窗口小时数', '限流窗口内访问失败次数上限', '限流速率限制kbps', '限流限制时长小时数'].every((label) =>
+        promptRateData.inputs.some((input) => input.props?.['aria-label'] === label)))
+    const afterSelect2 = promptRateData.selects.find((sel) => sel.props?.['aria-label'] === '反制提示词发送后行为')
+    if (afterSelect2) afterSelect2.props.onChange({ target: { value: 'block' } })
+    resetHooks()
+    const promptBlockData = collect(component())
+    check('prompt after-send block shows the same block settings',
+      ['屏蔽统计窗口小时数', '屏蔽窗口内访问失败次数', '屏蔽限制时长秒数'].every((label) =>
+        promptBlockData.inputs.some((input) => input.props?.['aria-label'] === label)))
+    const afterSelect3 = promptBlockData.selects.find((sel) => sel.props?.['aria-label'] === '反制提示词发送后行为')
+    if (afterSelect3) afterSelect3.props.onChange({ target: { value: 'none' } })
     const rateData = renderWithCountermeasure('rateLimit')
     const rateText = rateData.texts.join(' | ')
     check('rate-limit mode shows hours, failure limit, kbps and duration settings',
@@ -237,9 +258,13 @@ if (appearanceTab) {
           rateData.inputs.some((input) => input.props?.['aria-label'] === label)))
     const blockData = renderWithCountermeasure('block')
     const blockText = blockData.texts.join(' | ')
-    check('block mode shows the block duration setting',
-      blockData.inputs.some((input) => input.props?.['aria-label'] === '屏蔽限制时长秒数')
-        && blockText.includes('首次未授权登录尝试后，在限制时长内访问蜜罐入口')
+    check('block mode shows the window, failure count and duration settings',
+      ['屏蔽统计窗口小时数', '屏蔽窗口内访问失败次数', '屏蔽限制时长秒数'].every((label) =>
+        blockData.inputs.some((input) => input.props?.['aria-label'] === label))
+        && blockData.inputs.find((input) => input.props?.['aria-label'] === '屏蔽统计窗口小时数')?.props?.value === '1'
+        && blockData.inputs.find((input) => input.props?.['aria-label'] === '屏蔽窗口内访问失败次数')?.props?.value === '5'
+        && blockData.inputs.find((input) => input.props?.['aria-label'] === '屏蔽限制时长秒数')?.props?.value === '3600'
+        && blockText.includes('统计窗口（N 小时）内未授权登录失败达到访问失败次数（M 次）后开始屏蔽')
         && blockText.includes('HTTP 403') && blockText.includes('9999 表示永久限制'))
     const noneData = renderWithCountermeasure('none')
     const noneText = noneData.texts.join(' | ')

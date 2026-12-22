@@ -552,15 +552,20 @@ window.__ModuleLoader__.load({
     }
 
     const HONEYPOT_COUNTERMEASURE_OPTIONS = [
-      { value: 'prompt', label: '反制提示词', hint: '同一 IP 达到激活次数后，将配置的提示词作为登录错误返回。' },
+      { value: 'prompt', label: '反制提示词', hint: '同一 IP 在统计窗口内未授权登录失败达到激活次数后，将配置的提示词作为登录错误返回；可设置发送提示词后的行为为限流或屏蔽 IP。' },
       { value: 'rateLimit', label: '限流 IP', hint: '同一 IP 在统计窗口内未授权登录失败超过上限后，从该次起在限制时长内按设定速率限制响应流量（1 kbps = 1000 bit/s），期间继续记录尝试。' },
-      { value: 'block', label: '屏蔽访问 IP', hint: '同一 IP 首次未授权登录尝试后，在限制时长内访问蜜罐入口（含登录页）直接返回 HTTP 403。' },
+      { value: 'block', label: '屏蔽访问 IP', hint: '同一 IP 在统计窗口内未授权登录失败达到设定次数后，在限制时长内访问蜜罐入口（含登录页）直接返回 HTTP 403。' },
       { value: 'none', label: '无（仅记录）', hint: '只记录尝试并返回通用登录失败，不触发反制。' },
     ]
+    const HONEYPOT_PROMPT_AFTER_OPTIONS = [
+      { value: 'none', label: '无（仅返回提示词）', hint: '只返回反制提示词，不追加限流或屏蔽。' },
+      { value: 'rateLimit', label: '限流 IP', hint: '未发送提示词前不会限流；提示词发送后按下方限流设置的统计窗口与访问失败次数上限执行，触发后按速率限制响应流量并持续限制时长。' },
+      { value: 'block', label: '屏蔽 IP', hint: '未发送提示词前不会屏蔽；提示词发送后按下方屏蔽设置的统计窗口与访问失败次数执行，触发后在限制时长内返回 HTTP 403。' },
+    ]
     const HONEYPOT_DEFAULTS = {
-      countermeasure: 'prompt', promptAttempts: 10,
+      countermeasure: 'prompt', promptAttempts: 10, promptWindowHours: 24, promptAfter: 'none',
       rateMaxAttempts: 5, rateWindowHours: 1, rateDurationHours: 1, rateKbps: 64,
-      blockDurationSeconds: 3600,
+      blockMaxAttempts: 5, blockWindowHours: 1, blockDurationSeconds: 3600,
     }
     function honeypotConfigFromSettings(settings) {
       const rate = settings?.honeypotRateLimit ?? {}
@@ -570,10 +575,15 @@ window.__ModuleLoader__.load({
         countermeasure: HONEYPOT_COUNTERMEASURE_OPTIONS.some((option) => option.value === settings?.honeypotCountermeasure)
           ? settings.honeypotCountermeasure : HONEYPOT_DEFAULTS.countermeasure,
         promptAttempts: pick(settings?.honeypotPromptAttempts, HONEYPOT_DEFAULTS.promptAttempts),
+        promptWindowHours: pick(settings?.honeypotPromptWindowHours, HONEYPOT_DEFAULTS.promptWindowHours),
+        promptAfter: HONEYPOT_PROMPT_AFTER_OPTIONS.some((option) => option.value === settings?.honeypotPromptAfter)
+          ? settings.honeypotPromptAfter : HONEYPOT_DEFAULTS.promptAfter,
         rateMaxAttempts: pick(rate.maxAttempts, HONEYPOT_DEFAULTS.rateMaxAttempts),
         rateWindowHours: pick(rate.windowHours, HONEYPOT_DEFAULTS.rateWindowHours),
         rateDurationHours: pick(rate.durationHours, HONEYPOT_DEFAULTS.rateDurationHours),
         rateKbps: pick(rate.kbps, HONEYPOT_DEFAULTS.rateKbps),
+        blockMaxAttempts: pick(block.maxAttempts, HONEYPOT_DEFAULTS.blockMaxAttempts),
+        blockWindowHours: pick(block.windowHours, HONEYPOT_DEFAULTS.blockWindowHours),
         blockDurationSeconds: pick(block.durationSeconds, HONEYPOT_DEFAULTS.blockDurationSeconds),
       }
     }
@@ -581,10 +591,14 @@ window.__ModuleLoader__.load({
       return {
         countermeasure: config.countermeasure,
         promptAttempts: String(config.promptAttempts),
+        promptWindowHours: String(config.promptWindowHours),
+        promptAfter: config.promptAfter,
         rateMaxAttempts: String(config.rateMaxAttempts),
         rateWindowHours: String(config.rateWindowHours),
         rateDurationHours: String(config.rateDurationHours),
         rateKbps: String(config.rateKbps),
+        blockMaxAttempts: String(config.blockMaxAttempts),
+        blockWindowHours: String(config.blockWindowHours),
         blockDurationSeconds: String(config.blockDurationSeconds),
       }
     }
@@ -717,14 +731,14 @@ window.__ModuleLoader__.load({
       const [tunnelLogBusy, setTunnelLogBusy] = useState(false)
       const [tunnelLogError, setTunnelLogError] = useState('')
       const [honeypotConfig, setHoneypotConfig] = useState({
-        countermeasure: 'prompt', promptAttempts: 10,
+        countermeasure: 'prompt', promptAttempts: 10, promptWindowHours: 24, promptAfter: 'none',
         rateMaxAttempts: 5, rateWindowHours: 1, rateDurationHours: 1, rateKbps: 64,
-        blockDurationSeconds: 3600,
+        blockMaxAttempts: 5, blockWindowHours: 1, blockDurationSeconds: 3600,
       })
       const [honeypotForm, setHoneypotForm] = useState({
-        countermeasure: 'prompt', promptAttempts: '10',
+        countermeasure: 'prompt', promptAttempts: '10', promptWindowHours: '24', promptAfter: 'none',
         rateMaxAttempts: '5', rateWindowHours: '1', rateDurationHours: '1', rateKbps: '64',
-        blockDurationSeconds: '3600',
+        blockMaxAttempts: '5', blockWindowHours: '1', blockDurationSeconds: '3600',
       })
       const [honeypotBlacklist, setHoneypotBlacklist] = useState([])
       const [honeypotBlacklistBusy, setHoneypotBlacklistBusy] = useState(false)
@@ -1197,28 +1211,48 @@ window.__ModuleLoader__.load({
           }
           return value
         }
+        const readPromptAfter = () => HONEYPOT_PROMPT_AFTER_OPTIONS.some((option) => option.value === honeypotForm.promptAfter)
+          ? honeypotForm.promptAfter : 'none'
+        const readRateLimitSettings = (target) => {
+          target.rateMaxAttempts = formValue('rateMaxAttempts', '访问失败次数上限', 1, 100000)
+          target.rateWindowHours = formValue('rateWindowHours', '统计窗口（小时）', 1, 8760)
+          target.rateDurationHours = durationValue('rateDurationHours', '限制时长（小时）', 1, 8760)
+          target.rateKbps = formValue('rateKbps', '速率限制（kbps）', 1, 1000000)
+        }
+        const readBlockSettings = (target) => {
+          target.blockMaxAttempts = formValue('blockMaxAttempts', '访问失败次数', 1, 100000)
+          target.blockWindowHours = formValue('blockWindowHours', '统计窗口（小时）', 1, 8760)
+          target.blockDurationSeconds = durationValue('blockDurationSeconds', '屏蔽限制时长（秒）', 1, 604800)
+        }
         const next = { ...honeypotConfig }
         if (honeypotForm.countermeasure === 'prompt') {
           next.promptAttempts = formValue('promptAttempts', '激活次数', 1, 1000)
+          next.promptWindowHours = formValue('promptWindowHours', '统计窗口（小时）', 1, 8760)
+          next.promptAfter = readPromptAfter()
+          if (next.promptAfter === 'rateLimit') readRateLimitSettings(next)
+          else if (next.promptAfter === 'block') readBlockSettings(next)
         } else if (honeypotForm.countermeasure === 'rateLimit') {
-          next.rateMaxAttempts = formValue('rateMaxAttempts', '访问失败次数上限', 1, 100000)
-          next.rateWindowHours = formValue('rateWindowHours', '统计窗口（小时）', 1, 8760)
-          next.rateDurationHours = durationValue('rateDurationHours', '限制时长（小时）', 1, 8760)
-          next.rateKbps = formValue('rateKbps', '速率限制（kbps）', 1, 1000000)
+          readRateLimitSettings(next)
         } else if (honeypotForm.countermeasure === 'block') {
-          next.blockDurationSeconds = durationValue('blockDurationSeconds', '屏蔽限制时长（秒）', 1, 604800)
+          readBlockSettings(next)
         }
         return {
           honeypotCountermeasure: honeypotForm.countermeasure,
           honeypotPrompt: settings.honeypotPrompt,
           honeypotPromptAttempts: next.promptAttempts,
+          honeypotPromptWindowHours: next.promptWindowHours,
+          honeypotPromptAfter: next.promptAfter,
           honeypotRateLimit: {
             maxAttempts: next.rateMaxAttempts,
             windowHours: next.rateWindowHours,
             durationHours: next.rateDurationHours,
             kbps: next.rateKbps,
           },
-          honeypotBlock: { durationSeconds: next.blockDurationSeconds },
+          honeypotBlock: {
+            maxAttempts: next.blockMaxAttempts,
+            windowHours: next.blockWindowHours,
+            durationSeconds: next.blockDurationSeconds,
+          },
         }
       }
       async function saveHoneypotSettings() {
@@ -1229,6 +1263,92 @@ window.__ModuleLoader__.load({
           await admin('/settings', { method: 'PATCH', body: JSON.stringify(honeypotCountermeasurePayload()) })
           await load()
         } catch (e) { setHoneypotPromptError(e.message) } finally { setHoneypotPromptBusy(false) }
+      }
+      function honeypotRateLimitFields() {
+        return h('div', { style: subsectionStyle },
+          h('span', { style: subTitleStyle }, '限流速率'),
+          h('div', { style: fieldGridStyle },
+            h('label', { style: subsectionFieldStyle },
+              h('span', { style: fieldTitleStyle }, '统计窗口（小时）'),
+              h('input', {
+                type: 'number', min: 1, max: 8760, step: 1,
+                value: honeypotForm.rateWindowHours,
+                'aria-label': '限流统计窗口小时数',
+                style: { ...inputStyle, width: '100%', boxSizing: 'border-box' },
+                onChange: (event) => setHoneypotForm({ ...honeypotForm, rateWindowHours: event.target.value }),
+              }),
+            ),
+            h('label', { style: subsectionFieldStyle },
+              h('span', { style: fieldTitleStyle }, '访问失败次数上限'),
+              h('input', {
+                type: 'number', min: 1, max: 100000, step: 1,
+                value: honeypotForm.rateMaxAttempts,
+                'aria-label': '限流窗口内访问失败次数上限',
+                style: { ...inputStyle, width: '100%', boxSizing: 'border-box' },
+                onChange: (event) => setHoneypotForm({ ...honeypotForm, rateMaxAttempts: event.target.value }),
+              }),
+            ),
+            h('label', { style: subsectionFieldStyle },
+              h('span', { style: fieldTitleStyle }, '速率限制（kbps）'),
+              h('input', {
+                type: 'number', min: 1, max: 1000000, step: 1,
+                value: honeypotForm.rateKbps,
+                'aria-label': '限流速率限制kbps',
+                style: { ...inputStyle, width: '100%', boxSizing: 'border-box' },
+                onChange: (event) => setHoneypotForm({ ...honeypotForm, rateKbps: event.target.value }),
+              }),
+            ),
+            h('label', { style: subsectionFieldStyle },
+              h('span', { style: fieldTitleStyle }, '限制时长（小时）'),
+              h('input', {
+                type: 'number', min: 1, max: 9999, step: 1,
+                value: honeypotForm.rateDurationHours,
+                'aria-label': '限流限制时长小时数',
+                style: { ...inputStyle, width: '100%', boxSizing: 'border-box' },
+                onChange: (event) => setHoneypotForm({ ...honeypotForm, rateDurationHours: event.target.value }),
+              }),
+            ),
+          ),
+          h('p', { style: hintStyle }, '限制时长填写 9999 表示永久限制，需在黑名单中手动解除。'),
+        )
+      }
+      function honeypotBlockFields() {
+        return h('div', { style: subsectionStyle },
+          h('span', { style: subTitleStyle }, '屏蔽触发条件'),
+          h('div', { style: fieldGridStyle },
+            h('label', { style: subsectionFieldStyle },
+              h('span', { style: fieldTitleStyle }, '统计窗口（小时）'),
+              h('input', {
+                type: 'number', min: 1, max: 8760, step: 1,
+                value: honeypotForm.blockWindowHours,
+                'aria-label': '屏蔽统计窗口小时数',
+                style: { ...inputStyle, width: '100%', boxSizing: 'border-box' },
+                onChange: (event) => setHoneypotForm({ ...honeypotForm, blockWindowHours: event.target.value }),
+              }),
+            ),
+            h('label', { style: subsectionFieldStyle },
+              h('span', { style: fieldTitleStyle }, '访问失败次数'),
+              h('input', {
+                type: 'number', min: 1, max: 100000, step: 1,
+                value: honeypotForm.blockMaxAttempts,
+                'aria-label': '屏蔽窗口内访问失败次数',
+                style: { ...inputStyle, width: '100%', boxSizing: 'border-box' },
+                onChange: (event) => setHoneypotForm({ ...honeypotForm, blockMaxAttempts: event.target.value }),
+              }),
+            ),
+            h('label', { style: subsectionFieldStyle },
+              h('span', { style: fieldTitleStyle }, '限制时长（秒）'),
+              h('input', {
+                type: 'number', min: 1, max: 604800, step: 1,
+                value: honeypotForm.blockDurationSeconds,
+                'aria-label': '屏蔽限制时长秒数',
+                style: { ...inputStyle, width: '100%', boxSizing: 'border-box' },
+                onChange: (event) => setHoneypotForm({ ...honeypotForm, blockDurationSeconds: event.target.value }),
+              }),
+            ),
+          ),
+          h('p', { style: hintStyle }, '触发条件：同一 IP 在统计窗口（N 小时）内未授权登录失败达到访问失败次数（M 次）后开始屏蔽；屏蔽期间访问蜜罐入口（含登录页）直接返回 HTTP 403。限制时长填写 9999 表示永久限制，需在黑名单中手动解除。'),
+        )
       }
       async function loadHoneypotBlacklist() {
         if (honeypotBlacklistBusy) return
@@ -2503,15 +2623,27 @@ window.__ModuleLoader__.load({
             h('p', { style: hintStyle },
               HONEYPOT_COUNTERMEASURE_OPTIONS.find((option) => option.value === honeypotForm.countermeasure)?.hint ?? ''),
             honeypotForm.countermeasure === 'prompt' ? h('div', { style: subsectionStyle },
-              h('label', { style: { ...subsectionFieldStyle, maxWidth: 200 } },
-                h('span', { style: fieldTitleStyle }, '激活次数'),
-                h('input', {
-                  type: 'number', min: 1, max: 1000, step: 1,
-                  value: honeypotForm.promptAttempts,
-                  'aria-label': '反制提示词激活次数',
-                  style: { ...inputStyle, width: '100%', boxSizing: 'border-box' },
-                  onChange: (event) => setHoneypotForm({ ...honeypotForm, promptAttempts: event.target.value }),
-                }),
+              h('div', { style: fieldGridStyle },
+                h('label', { style: subsectionFieldStyle },
+                  h('span', { style: fieldTitleStyle }, '统计窗口（小时）'),
+                  h('input', {
+                    type: 'number', min: 1, max: 8760, step: 1,
+                    value: honeypotForm.promptWindowHours,
+                    'aria-label': '反制提示词统计窗口小时数',
+                    style: { ...inputStyle, width: '100%', boxSizing: 'border-box' },
+                    onChange: (event) => setHoneypotForm({ ...honeypotForm, promptWindowHours: event.target.value }),
+                  }),
+                ),
+                h('label', { style: subsectionFieldStyle },
+                  h('span', { style: fieldTitleStyle }, '激活次数'),
+                  h('input', {
+                    type: 'number', min: 1, max: 1000, step: 1,
+                    value: honeypotForm.promptAttempts,
+                    'aria-label': '反制提示词激活次数',
+                    style: { ...inputStyle, width: '100%', boxSizing: 'border-box' },
+                    onChange: (event) => setHoneypotForm({ ...honeypotForm, promptAttempts: event.target.value }),
+                  }),
+                ),
               ),
               h('label', { style: subsectionFieldStyle },
                 h('span', { style: fieldTitleStyle }, '反制提示词'),
@@ -2523,66 +2655,23 @@ window.__ModuleLoader__.load({
                   onChange: (event) => setSettings({ ...settings, honeypotPrompt: event.target.value }),
                 }),
               ),
-            ) : null,
-            honeypotForm.countermeasure === 'rateLimit' ? h('div', { style: subsectionStyle },
-              h('span', { style: subTitleStyle }, '限流速率'),
-              h('div', { style: fieldGridStyle },
-                h('label', { style: subsectionFieldStyle },
-                  h('span', { style: fieldTitleStyle }, '统计窗口（小时）'),
-                  h('input', {
-                    type: 'number', min: 1, max: 8760, step: 1,
-                    value: honeypotForm.rateWindowHours,
-                    'aria-label': '限流统计窗口小时数',
-                    style: { ...inputStyle, width: '100%', boxSizing: 'border-box' },
-                    onChange: (event) => setHoneypotForm({ ...honeypotForm, rateWindowHours: event.target.value }),
-                  }),
-                ),
-                h('label', { style: subsectionFieldStyle },
-                  h('span', { style: fieldTitleStyle }, '访问失败次数上限'),
-                  h('input', {
-                    type: 'number', min: 1, max: 100000, step: 1,
-                    value: honeypotForm.rateMaxAttempts,
-                    'aria-label': '限流窗口内访问失败次数上限',
-                    style: { ...inputStyle, width: '100%', boxSizing: 'border-box' },
-                    onChange: (event) => setHoneypotForm({ ...honeypotForm, rateMaxAttempts: event.target.value }),
-                  }),
-                ),
-                h('label', { style: subsectionFieldStyle },
-                  h('span', { style: fieldTitleStyle }, '速率限制（kbps）'),
-                  h('input', {
-                    type: 'number', min: 1, max: 1000000, step: 1,
-                    value: honeypotForm.rateKbps,
-                    'aria-label': '限流速率限制kbps',
-                    style: { ...inputStyle, width: '100%', boxSizing: 'border-box' },
-                    onChange: (event) => setHoneypotForm({ ...honeypotForm, rateKbps: event.target.value }),
-                  }),
-                ),
-                h('label', { style: subsectionFieldStyle },
-                  h('span', { style: fieldTitleStyle }, '限制时长（小时）'),
-                  h('input', {
-                    type: 'number', min: 1, max: 9999, step: 1,
-                    value: honeypotForm.rateDurationHours,
-                    'aria-label': '限流限制时长小时数',
-                    style: { ...inputStyle, width: '100%', boxSizing: 'border-box' },
-                    onChange: (event) => setHoneypotForm({ ...honeypotForm, rateDurationHours: event.target.value }),
-                  }),
-                ),
-              ),
-              h('p', { style: hintStyle }, '限制时长填写 9999 表示永久限制，需在黑名单中手动解除。'),
-            ) : null,
-            honeypotForm.countermeasure === 'block' ? h('div', { style: subsectionStyle },
-              h('label', { style: { ...subsectionFieldStyle, maxWidth: 240 } },
-                h('span', { style: fieldTitleStyle }, '限制时长（秒）'),
-                h('input', {
-                  type: 'number', min: 1, max: 604800, step: 1,
-                  value: honeypotForm.blockDurationSeconds,
-                  'aria-label': '屏蔽限制时长秒数',
+              h('label', { style: { display: 'grid', gap: 6 } },
+                h('span', { style: subTitleStyle }, '发送后行为'),
+                h('select', {
+                  value: honeypotForm.promptAfter,
+                  'aria-label': '反制提示词发送后行为',
                   style: { ...inputStyle, width: '100%', boxSizing: 'border-box' },
-                  onChange: (event) => setHoneypotForm({ ...honeypotForm, blockDurationSeconds: event.target.value }),
-                }),
+                  onChange: (event) => setHoneypotForm({ ...honeypotForm, promptAfter: event.target.value }),
+                }, HONEYPOT_PROMPT_AFTER_OPTIONS.map((option) =>
+                  h('option', { key: option.value, value: option.value }, option.label))),
               ),
-              h('p', { style: hintStyle }, '限制时长填写 9999 表示永久限制，需在黑名单中手动解除。'),
+              h('p', { style: hintStyle },
+                HONEYPOT_PROMPT_AFTER_OPTIONS.find((option) => option.value === honeypotForm.promptAfter)?.hint ?? ''),
+              honeypotForm.promptAfter === 'rateLimit' ? honeypotRateLimitFields() : null,
+              honeypotForm.promptAfter === 'block' ? honeypotBlockFields() : null,
             ) : null,
+            honeypotForm.countermeasure === 'rateLimit' ? honeypotRateLimitFields() : null,
+            honeypotForm.countermeasure === 'block' ? honeypotBlockFields() : null,
           ),
           h('div', { style: rowStyle },
             h('button', {

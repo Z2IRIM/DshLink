@@ -941,6 +941,25 @@ html.image-preview-open, html.image-preview-open body { overflow: hidden; }
 }
 .file-preview-frame-loading > * { width: min(100%, 340px); margin-left: auto; margin-right: auto; }
 .file-preview-markdown { padding: 2px; }
+.document-viewer { display: flex; flex-direction: column; gap: 14px; }
+.document-page { margin: 0; }
+.document-page-canvas {
+  position: relative; width: 100%; min-height: 140px; overflow: hidden;
+  border: 1px solid var(--border-l2); border-radius: 10px;
+  background: #fff; box-shadow: 0 4px 18px rgba(0, 0, 0, .18);
+}
+.document-page-image { display: block; width: 100%; height: auto; background: #fff; }
+.document-page-placeholder {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+  min-height: 140px; padding: 28px 14px; color: var(--text-secondary); font-size: 12.5px; text-align: center;
+}
+.document-page-placeholder .file-preview-loading-spinner { width: 18px; height: 18px; }
+.document-page-placeholder.error { color: var(--danger); }
+.document-page-placeholder .file-preview-btn { min-height: 30px; }
+.document-page-label {
+  margin-top: 6px; text-align: center; font-size: 11px; color: var(--text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
 
 /* Turn change summary card, mirroring DSH's deliverables card. */
 .changes-card {

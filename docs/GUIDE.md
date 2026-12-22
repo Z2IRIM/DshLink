@@ -88,8 +88,10 @@ DSH Host
     "honeypotCountermeasure": "prompt",
     "honeypotPrompt": "",
     "honeypotPromptAttempts": 10,
+    "honeypotPromptWindowHours": 24,
+    "honeypotPromptAfter": "none",
     "honeypotRateLimit": { "maxAttempts": 5, "windowHours": 1, "durationHours": 1, "kbps": 64 },
-    "honeypotBlock": { "durationSeconds": 3600 }
+    "honeypotBlock": { "maxAttempts": 5, "windowHours": 1, "durationSeconds": 3600 }
   },
   "cloudflareTunnel": {
     "managed": true,
@@ -320,9 +322,9 @@ Rules → Transform Rules → **Modify Request Header**。真实入口需要两�
 
 蜜罐入口 `dsh.example.com` 默认走诱饵流程。可在“访问入口”页“公网访问”卡片下方的蜜罐卡片中自行开启或关闭蜜罐：关闭后，未通过设备认证的访问与蜜罐域名访问直接返回 403，不再显示诱饵登录页。真实登录页域名、设备授权页域名和蜜罐登录页域名可在“公网访问”卡片的“公网登录域名”中修改（需已启用 `deviceAccess`），保存后即时生效。后端未授权登录尝试有 0–3000ms 随机延迟。蜜罐卡片中的“反制方式”四选一（保存后立即生效并重置失败计数；已生效的限流/屏蔽记录会保留在黑名单中，插件重载后仍保留，可随时手动解除）：
 
-- **反制提示词**（默认）：同一 IP 在 24 小时内达到“激活次数”（默认 10）后，把配置的提示词作为登录错误信息返回；提示词为空时继续普通失败。
+- **反制提示词**（默认）：同一 IP 在统计窗口 N 小时（默认 24 小时）内未授权登录失败达到“激活次数” M 次（默认 10 次）后，把配置的提示词作为登录错误信息返回；未达到激活次数前继续普通失败，提示词为空时也不返回提示词。可设置“发送后行为”：默认“无（仅返回提示词）”，可选 **限流 IP** 或 **屏蔽 IP**，其设置与对应反制模块相同（限流：统计窗口、访问失败次数上限、kbps 与限制时长；屏蔽：统计窗口、访问失败次数与限制时长）。未发送提示词前不会限流或屏蔽；提示词发送后按所选模块的统计窗口与失败次数判定，条件满足时执行限流或屏蔽（限流按 kbps 限速并持续限制时长，屏蔽在限制时长内返回 HTTP 403，9999 表示永久限制）。发送后行为的失败计数与所选模块一致，统计从该 IP 的未授权登录失败开始。
 - **限流 IP**：同一 IP 在“限流速率”的统计窗口 N 小时（默认 1 小时）内未授权登录失败超过 M 次（默认 5 次）后，从该次起在限制时长 L 小时（默认 1 小时）内，将该 IP 的蜜罐响应流量限制为 K kbps（默认 64 kbps，1 kbps = 1000 bit/s），仍返回普通登录失败；限速期间继续记录尝试。限制时长填写 **9999** 表示永久限速。
-- **屏蔽访问 IP**：同一 IP 首次未授权登录尝试后，在“限制时长”（默认 3600 秒）内访问蜜罐入口（包括登录页）和登录接口直接返回 HTTP 403 和 `Retry-After`；屏蔽期间不再记录新的尝试。限制时长填写 **9999** 表示永久屏蔽。
+- **屏蔽访问 IP**：同一 IP 在统计窗口 N 小时（默认 1 小时）内未授权登录失败达到触发次数 M 次（默认 5 次）后，从达到该次数起在“限制时长”（默认 3600 秒）内访问蜜罐入口（包括登录页）和登录接口直接返回 HTTP 403 和 `Retry-After`；未达到触发次数前仍返回普通登录失败并继续计数，屏蔽期间不再记录新的尝试。触发后该 IP 的失败计数清零，屏蔽到期后重新计数。限制时长填写 **9999** 表示永久屏蔽。
 - **无**：只记录尝试并返回通用登录失败，不返回提示词、不限流、不屏蔽。
 
 **黑名单**：蜜罐卡片下方列出当前处于限流或屏蔽状态的 IP、类型（限流 kbps / 屏蔽访问）以及到期时间或“永久限制”，可点击“解除”立即移除该 IP 的限流/屏蔽记录并重置其失败计数，避免误封无法补救。黑名单持久化到 `$DSH_HOME/lan-remote/honeypot-blacklist.json`，插件重载后仍保留；到期记录自动失效并从列表中消失，永久记录需手动解除。
@@ -351,9 +353,9 @@ Rules → Transform Rules → **Modify Request Header**。真实入口需要两�
 | 授权页 403 | 授权窗口过期、已停止、授权码已使用或错误次数过多；重新“开始授权” |
 | Cloudflare API 403 | Token 缺少 Zone → SSL and Certificates → Edit，或 zoneId 错误 |
 | 设置页没有 Tunnel 控制 | `cloudflareTunnel` 未配置或 `managed` 不是 `true`；修改配置后重新加载插件 |
-| 蜜罐达到激活次数仍未返回提示词 | 反制方式不是“反制提示词”、提示词为空、同一 IP 未达到配置的激活次数、计数因修改反制设置或重载插件被清空 |
+| 蜜罐达到激活次数仍未返回提示词 | 反制方式不是“反制提示词”、提示词为空、同一 IP 未在统计窗口内达到配置的激活次数、计数因修改反制设置或重载插件被清空 |
 | 蜜罐页面/资源加载明显变慢 | 当前反制方式为“限流 IP”且该 IP 的访问失败次数超过统计窗口上限，处于限速时长内（或限制时长为 9999 的永久限速）；可在黑名单或蜜罐日志中确认 `countermeasure: rateLimit`、`until`、`permanent` 与 `kbps` |
-| 蜜罐访问返回 403 | 蜜罐已关闭（deviceAccess/honeypotEnabled）或当前反制方式为“屏蔽访问 IP”且该 IP 处于限制时长内（或为 9999 永久屏蔽）；可在黑名单中手动解除，日志中可确认 `countermeasure`、`until` 与 `permanent` |
+| 蜜罐访问返回 403 | 蜜罐已关闭（deviceAccess/honeypotEnabled）或当前反制方式为“屏蔽访问 IP”且该 IP 已在统计窗口内达到触发次数并处于限制时长内（或为 9999 永久屏蔽）；可在黑名单中手动解除，日志中可确认 `countermeasure`、`until` 与 `permanent` |
 | 设置页按钮/状态不刷新 | 强制刷新 DSH 页面或重启 DSH 窗口，确认 `/m/guide` 可在浏览器打开 |
 
 ## 11. 配置参考
@@ -368,7 +370,7 @@ Rules → Transform Rules → **Modify Request Header**。真实入口需要两�
 - `publicUrl`：真实手机入口。
 - `extraHosts`：额外 Host / 域名 / IP 列表（可写 `host`、`host:port` 或 IP），用于 Host 白名单和证书 SAN；设置卡片不再提供该列表，直接在配置文件中修改；设置卡片保存时仍会把旧 `domains` 合并到这里。
 - `domains`：旧版兼容字段，含义同样是 Host 白名单和证书 SAN；设置卡片不再单独显示，但配置文件里保留仍会被读取。
-- `deviceAccess.*`：三个主机、Cloudflare Zone ID、Token 文件、证书有效期、蜜罐设置与 `honeypotEnabled`（默认 `true`）。蜜罐反制字段：`honeypotCountermeasure`（`prompt` / `rateLimit` / `block` / `none`，默认 `prompt`）、`honeypotPrompt`（最长 8000 字符）、`honeypotPromptAttempts`（1–1000，默认 10）、`honeypotRateLimit`（`maxAttempts` 1–100000 默认 5、`windowHours` 1–8760 默认 1、`durationHours` 1–8760 默认 1 或 9999 表示永久限制、`kbps` 1–1000000 默认 64；旧版 `windowSeconds` / `durationSeconds` 仍会读取并换算为小时）、`honeypotBlock`（`durationSeconds` 1–604800 默认 3600，或 9999 表示永久限制）。黑名单运行时状态保存在 `$DSH_HOME/lan-remote/honeypot-blacklist.json`，由插件自动维护，可在设置卡片中查看并逐条解除。已启用 `deviceAccess` 时，`appHost`（真实登录页域名）、`authHost`（设备授权页域名）、`honeypotHost`（蜜罐登录页域名）、蜜罐开关和上述反制设置可在设置卡片中修改并实时生效；Zone ID、Token 文件与证书有效期仍编辑配置文件。
+- `deviceAccess.*`：三个主机、Cloudflare Zone ID、Token 文件、证书有效期、蜜罐设置与 `honeypotEnabled`（默认 `true`）。蜜罐反制字段：`honeypotCountermeasure`（`prompt` / `rateLimit` / `block` / `none`，默认 `prompt`）、`honeypotPrompt`（最长 8000 字符）、`honeypotPromptAttempts`（1–1000，默认 10）、`honeypotPromptWindowHours`（1–8760，默认 24）、`honeypotPromptAfter`（`none` / `rateLimit` / `block`，默认 `none`，表示提示词发送后的行为）、`honeypotRateLimit`（`maxAttempts` 1–100000 默认 5、`windowHours` 1–8760 默认 1、`durationHours` 1–8760 默认 1 或 9999 表示永久限制、`kbps` 1–1000000 默认 64；旧版 `windowSeconds` / `durationSeconds` 仍会读取并换算为小时）、`honeypotBlock`（`maxAttempts` 1–100000 默认 5、`windowHours` 1–8760 默认 1、`durationSeconds` 1–604800 默认 3600 或 9999 表示永久限制；同一 IP 在 `windowHours` 小时内未授权登录失败达到 `maxAttempts` 次后屏蔽 `durationSeconds`）。黑名单运行时状态保存在 `$DSH_HOME/lan-remote/honeypot-blacklist.json`，由插件自动维护，可在设置卡片中查看并逐条解除。已启用 `deviceAccess` 时，`appHost`（真实登录页域名）、`authHost`（设备授权页域名）、`honeypotHost`（蜜罐登录页域名）、蜜罐开关和上述反制设置可在设置卡片中修改并实时生效；Zone ID、Token 文件与证书有效期仍编辑配置文件。
 - `cloudflareTunnel.*`：插件托管的 cloudflared 进程。
 - `avatar` / `avatarSize`：手机端头像预设和大小。
 

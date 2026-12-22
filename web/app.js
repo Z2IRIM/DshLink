@@ -1849,6 +1849,11 @@
     return fileUrl === '' ? '' : fileUrl.replace(/\/file\?/u, '/office?')
   }
 
+  function documentAttachmentUrl(attachment) {
+    const fileUrl = fileAttachmentUrl(attachment)
+    return fileUrl === '' ? '' : fileUrl.replace(/\/file\?/u, '/document-page?')
+  }
+
   function syncPreviewScrollLock() {
     document.documentElement.classList.toggle('image-preview-open', !imagePreview.hidden || !filePreview.hidden || !diffModal.hidden)
   }
@@ -2514,8 +2519,8 @@
 
   function initialFilePreviewProgress(kind) {
     return {
-      label: kind === 'office' ? '正在转换 Office 文档…' : '正在读取文件…',
-      loaded: 0, total: null, indeterminate: kind === 'office',
+      label: kind === 'office' ? '正在转换 Office 文档…' : (kind === 'pdf' ? '正在渲染 PDF…' : '正在读取文件…'),
+      loaded: 0, total: null, indeterminate: kind === 'office' || kind === 'pdf',
     }
   }
 
@@ -2743,25 +2748,201 @@
     }
   }
 
+  function documentPagePlaceholder(message, error = false) {
+    const node = el('div', 'document-page-placeholder' + (error ? ' error' : ''))
+    if (!error) node.append(el('span', 'file-preview-loading-spinner'))
+    node.append(el('span', '', message))
+    return node
+  }
+
+  function updateDocumentPageFigure(preview, page) {
+    const figure = preview.documentNode?.querySelector(`[data-document-page="${page}"]`)
+    if (!figure) return
+    const canvas = figure.querySelector('.document-page-canvas')
+    if (!canvas) return
+    const state = preview.documentPages.get(page)
+    if (state?.status === 'done') {
+      const img = document.createElement('img')
+      img.className = 'document-page-image'
+      img.src = state.url
+      img.alt = `${preview.name} 第 ${page} 页`
+      img.decoding = 'async'
+      if (state.width > 0 && state.height > 0) {
+        img.width = state.width
+        img.height = state.height
+        canvas.style.aspectRatio = `${state.width} / ${state.height}`
+      }
+      canvas.replaceChildren(img)
+      return
+    }
+    if (state?.status === 'error') {
+      const placeholder = documentPagePlaceholder(state.message, true)
+      const retry = el('button', 'file-preview-btn', '重试')
+      retry.type = 'button'
+      retry.addEventListener('click', () => {
+        preview.documentPages.delete(page)
+        updateDocumentPageFigure(preview, page)
+        queueDocumentPage(preview, page)
+      })
+      placeholder.append(retry)
+      canvas.replaceChildren(placeholder)
+      return
+    }
+    canvas.replaceChildren(documentPagePlaceholder('正在渲染页面…'))
+  }
+
+  async function fetchDocumentPage(preview, page) {
+    const controller = preview.documentAbort ?? (preview.documentAbort = new AbortController())
+    const separator = preview.documentUrl.includes('?') ? '&' : '?'
+    const response = await fetch(`${preview.documentUrl}${separator}page=${page}`, {
+      credentials: 'same-origin', signal: controller.signal,
+    })
+    if (response.status === 401) {
+      onAuthLost()
+      throw new Error('unauthorized')
+    }
+    if (!response.ok) {
+      let message = `文档预览失败 (${response.status})`
+      let code = ''
+      if ((response.headers.get('content-type') ?? '').includes('application/json')) {
+        try {
+          const data = await response.json()
+          if (typeof data?.error === 'string' && data.error !== '') message = data.error
+          if (typeof data?.code === 'string') code = data.code
+        } catch {}
+      }
+      const error = new Error(message)
+      error.status = response.status
+      error.code = code
+      throw error
+    }
+    const blob = await response.blob()
+    if (!blob || blob.size === 0) throw new Error('文档页面为空')
+    const pageCount = Number(response.headers.get('x-document-page-count'))
+    if (Number.isInteger(pageCount) && pageCount > 0) preview.pageCount = pageCount
+    const width = Number(response.headers.get('x-document-width')) || 0
+    const height = Number(response.headers.get('x-document-height')) || 0
+    let label = ''
+    const rawLabel = response.headers.get('x-document-label') ?? ''
+    if (rawLabel !== '') {
+      try { label = decodeURIComponent(rawLabel) } catch {}
+    }
+    const url = URL.createObjectURL(blob)
+    preview.pageBlobs.push(url)
+    const info = { status: 'done', url, width, height, label }
+    preview.documentPages.set(page, info)
+    return info
+  }
+
+  function queueDocumentPage(preview, page) {
+    if (preview.documentPages.has(page) || preview.documentQueue.includes(page)) return
+    preview.documentQueue.push(page)
+    preview.documentQueue.sort((a, b) => a - b)
+    void drainDocumentQueue(preview)
+  }
+
+  async function drainDocumentQueue(preview) {
+    if (preview.documentLoading || filePreviewState !== preview) return
+    const page = preview.documentQueue.shift()
+    if (page === undefined) return
+    preview.documentLoading = true
+    updateDocumentPageFigure(preview, page)
+    try {
+      await fetchDocumentPage(preview, page)
+      if (filePreviewState === preview) updateDocumentPageFigure(preview, page)
+    } catch (error) {
+      if (preview.documentAbort?.signal.aborted || filePreviewState !== preview) return
+      preview.documentPages.set(page, { status: 'error', message: error?.message ?? '页面加载失败' })
+      updateDocumentPageFigure(preview, page)
+    } finally {
+      preview.documentLoading = false
+      if (filePreviewState === preview) void drainDocumentQueue(preview)
+    }
+  }
+
+  function buildDocumentViewer(preview) {
+    const total = Number.isInteger(preview.pageCount) && preview.pageCount > 0 ? preview.pageCount : 1
+    const viewer = el('div', 'document-viewer')
+    viewer.setAttribute('aria-label', `${preview.name} 文档预览`)
+    for (let page = 1; page <= total; page += 1) {
+      const figure = el('figure', 'document-page')
+      figure.dataset.documentPage = String(page)
+      const canvas = el('div', 'document-page-canvas')
+      canvas.append(documentPagePlaceholder('正在渲染页面…'))
+      const caption = el('figcaption', 'document-page-label', `第 ${page} / ${total} 页`)
+      figure.append(canvas, caption)
+      viewer.append(figure)
+    }
+    preview.documentNode = viewer
+    filePreviewBody.replaceChildren(viewer)
+    filePreviewBody.scrollTop = 0
+    if (preview.documentPages.has(1)) updateDocumentPageFigure(preview, 1)
+    if (typeof IntersectionObserver !== 'function') {
+      for (let page = 1; page <= total; page += 1) {
+        if (!preview.documentPages.has(page)) queueDocumentPage(preview, page)
+      }
+      return
+    }
+    const observer = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue
+        const page = Number(entry.target.dataset.documentPage)
+        observer.unobserve(entry.target)
+        if (Number.isInteger(page) && page > 0) queueDocumentPage(preview, page)
+      }
+    }, { root: filePreviewBody, rootMargin: '900px 0px' })
+    preview.documentObserver = observer
+    for (const figure of viewer.querySelectorAll('.document-page')) {
+      const page = Number(figure.dataset.documentPage)
+      if (page === 1 || preview.documentPages.has(page)) continue
+      observer.observe(figure)
+    }
+  }
+
+  async function startDocumentPreview(preview) {
+    const controller = new AbortController()
+    preview.documentAbort = controller
+    try {
+      await fetchDocumentPage(preview, 1)
+      if (controller.signal.aborted || filePreviewState !== preview) return
+      buildDocumentViewer(preview)
+    } catch (error) {
+      if (controller.signal.aborted || filePreviewState !== preview) return
+      // A Host running the previous plugin generation has no document-page
+      // route (generic not-found); keep its iframe preview working while the
+      // new client is already being served from disk.
+      const missingRoute = error?.status === 404 && error?.message === 'not found'
+      if (error?.status === 501 || error?.code === 'unavailable' || missingRoute) {
+        if (preview.kind === 'pdf') {
+          filePreviewBody.replaceChildren(filePreviewFrame(preview.url, preview.name, { label: '正在加载 PDF…' }))
+          return
+        }
+        if (preview.kind === 'office' && preview.officeUrl) {
+          filePreviewBody.replaceChildren(filePreviewFrame(preview.officeUrl, preview.name, { label: '正在打开 Office 预览…' }))
+          return
+        }
+      }
+      filePreviewBody.replaceChildren(filePreviewNotice(error?.message ?? '文档预览失败'))
+    }
+  }
+
   function renderFilePreview() {
     const preview = filePreviewState
     if (!preview) return
-    if (preview.kind === 'office') {
+    if (preview.kind === 'office' || preview.kind === 'pdf') {
       filePreviewToggle.hidden = true
-      if (preview.blobUrl !== null) {
-        filePreviewBody.replaceChildren(filePreviewFrame(preview.blobUrl, preview.name, { label: '正在打开 Office 预览…' }))
-        return
-      }
-      if (preview.error) {
-        filePreviewBody.replaceChildren(filePreviewNotice(preview.error))
+      if (preview.documentStarted) return
+      preview.documentStarted = true
+      if (preview.documentUrl === '') {
+        if (preview.kind === 'pdf') {
+          filePreviewBody.replaceChildren(filePreviewFrame(preview.url, preview.name, { label: '正在加载 PDF…' }))
+          return
+        }
+        filePreviewBody.replaceChildren(filePreviewNotice('无法读取文档引用'))
         return
       }
       filePreviewBody.replaceChildren(filePreviewLoading(preview.progress))
-      return
-    }
-    if (preview.kind === 'pdf') {
-      filePreviewToggle.hidden = true
-      filePreviewBody.replaceChildren(filePreviewFrame(preview.url, preview.name, { label: '正在加载 PDF…' }))
+      void startDocumentPreview(preview)
       return
     }
     if (preview.kind === 'html') {
@@ -2849,7 +3030,7 @@
     filePreviewBody.replaceChildren(filePreviewNotice(`此格式暂不支持预览，可下载查看（${formatFileSize(preview.bytes)}）`))
   }
 
-  function showFilePreview({ url, name, bytes, kind, officeUrl = '', attachment = null, line = 0, referencePath = '' }) {
+  function showFilePreview({ url, name, bytes, kind, officeUrl = '', documentUrl = '', attachment = null, line = 0, referencePath = '' }) {
     if (!url) {
       hint('无法读取文件引用')
       return
@@ -2859,7 +3040,7 @@
       openImagePreview(url, name)
       return
     }
-    if (kind === 'office' && officeUrl === '') {
+    if (kind === 'office' && officeUrl === '' && documentUrl === '') {
       hint('无法读取 Office 文件引用')
       return
     }
@@ -2869,7 +3050,9 @@
     const preview = {
       requestId: filePreviewRequestId, attachment, url, name, bytes, kind,
       mode: 'preview', text: null, bytesPromise: null, sniffText: false,
-      officeUrl, blobUrl: null, abort: null, error: null, line, referencePath, progress: null,
+      officeUrl, documentUrl, blobUrl: null, abort: null, error: null, line, referencePath, progress: null,
+      documentStarted: false, documentNode: null, documentPages: new Map(), documentQueue: [],
+      documentLoading: false, documentObserver: null, documentAbort: null, pageBlobs: [], pageCount: null,
     }
     if (kind === 'binary' && bytes > 0 && bytes <= 1024 * 1024) {
       preview.kind = 'text'
@@ -2889,7 +3072,6 @@
     syncPreviewScrollLock()
     filePreview.focus({ preventScroll: true })
     renderFilePreview()
-    if (preview.kind === 'office') void loadOfficePreview(preview)
   }
 
   function openFilePreview(attachment) {
@@ -2900,6 +3082,7 @@
     showFilePreview({
       url, name, bytes: Number(attachment.bytes) || 0, kind, attachment,
       officeUrl: kind === 'office' ? officeAttachmentUrl(attachment.attachment) : '',
+      documentUrl: kind === 'office' || kind === 'pdf' ? documentAttachmentUrl(attachment.attachment) : '',
     })
   }
 
@@ -2933,6 +3116,7 @@
       bytes: Number(meta.bytes) || 0,
       kind,
       officeUrl: kind === 'office' ? `${base}/reference-office?${query}` : '',
+      documentUrl: kind === 'office' || kind === 'pdf' ? `${base}/reference-document-page?${query}` : '',
       line,
       referencePath: typeof meta.path === 'string' && meta.path !== '' ? meta.path : refPath,
     })
@@ -2942,7 +3126,12 @@
     if (filePreview.hidden) return
     const closing = filePreviewState
     if (closing?.abort) closing.abort.abort()
+    if (closing?.documentAbort) closing.documentAbort.abort()
+    if (closing?.documentObserver) closing.documentObserver.disconnect()
     if (closing?.blobUrl) URL.revokeObjectURL(closing.blobUrl)
+    if (Array.isArray(closing?.pageBlobs)) {
+      for (const pageUrl of closing.pageBlobs) URL.revokeObjectURL(pageUrl)
+    }
     filePreview.hidden = true
     filePreviewBody.replaceChildren()
     filePreviewState = null
