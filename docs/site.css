@@ -846,6 +846,16 @@ html[lang="en"] .hero-title-row h1 {
   .hero-logo { width: 94px; height: 94px; border-radius: 22px; }
   .hero-title-row h1,
   html[lang="en"] .hero-title-row h1 { font-size: clamp(34px, 9.4vw, 42px); }
+  html[lang="zh-CN"] .hero .hero-title-row h1 {
+    text-align: left;
+    font-size: clamp(27px, 8.5vw, 38px);
+    padding-left: 8px;
+  }
+  html[lang="zh-CN"] .hero .hero-title-row h1 .grad {
+    display: inline-block;
+    margin-left: 2.2em;
+    white-space: nowrap;
+  }
   .header-actions .btn-small { display: none; }
   .eyebrow-name, .eyebrow-sep { display: none; }
   .cta-github { gap: 8px; }
@@ -863,6 +873,12 @@ html[lang="en"] .hero-title-row h1 {
   .code-block { overflow-x: visible; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11.5px; padding: 10px 12px; }
   .section { padding: 48px 0; }
   .section-head { margin-bottom: 28px; }
+}
+
+@media (max-width: 380px) {
+  html[lang="zh-CN"] .hero-logo { width: 82px; height: 82px; }
+  html[lang="zh-CN"] .hero-title-row { gap: 10px; }
+  html[lang="zh-CN"] .hero .hero-title-row h1 { padding-left: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {
