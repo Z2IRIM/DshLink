@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="icon-avatar.webp" alt="DshLink logo" width="240" />
+  <img src="docs/assets/readme-hero-en.png" alt="DshLink — Put DSH in your pocket" width="820" />
 </p>
 
 # DshLink

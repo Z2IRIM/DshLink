@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="icon-avatar.webp" alt="DshLink logo" width="240" />
+  <img src="docs/assets/readme-hero-zh.png" alt="DshLink — 将 DSH 装进口袋" width="820" />
 </p>
 
 # DshLink
