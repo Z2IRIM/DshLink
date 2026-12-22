@@ -298,6 +298,8 @@ html[lang="en"] .hero-title-row h1 {
   letter-spacing: -0.035em;
 }
 
+.hero .hero-title-row h1 { margin-bottom: 0; }
+
 .grad {
   background: var(--gradient);
   -webkit-background-clip: text;
