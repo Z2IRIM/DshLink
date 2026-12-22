@@ -54,6 +54,7 @@
 
     <section id="success" class="success" hidden>
       <h2>设备已授权</h2>
+      <p class="device-key-note"><strong>提示：</strong>授权完毕后请关闭标签页，重启浏览器后再进入登录页。</p>
       <p class="ok-line">证书文件已开始下载；如果没有开始，请点击下面的按钮。</p>
       <dl class="details">
         <div><dt>设备</dt><dd id="successName"></dd></div>
@@ -63,7 +64,7 @@
         <span>安装证书时的密码</span>
         <input id="installPassword" type="text" readonly />
       </label>
-      <p class="ok-line">安装证书后，请打开真实登录入口：<a id="successAppUrl" href="#" rel="noopener" target="_blank"></a></p>
+      <p class="ok-line">安装证书后，请关闭本标签页并完全重启浏览器，再打开真实登录入口：<a id="successAppUrl" href="#" rel="noopener" target="_blank"></a></p>
       <div class="actions">
         <button id="downloadBtn" class="primary" type="button">下载证书文件</button>
       </div>
@@ -75,7 +76,7 @@
           <li>iOS：若使用 Safari，打开 <code>.p12</code> 并安装证书描述文件；若使用 iOS Chrome，请改用本页的“使用设备密钥”。iOS Chrome 通常无法使用系统安装的客户端证书。</li>
           <li>Android：打开 <code>.p12</code>，在系统设置中安装为客户端证书；使用 Chrome 时可能需要手动选择证书。</li>
         </ul>
-        <p>安装完成后，打开上面的真实登录入口；浏览器会使用已安装的证书，不需要再次上传文件。</p>
+        <p>安装完成后，请关闭本标签页并完全重启浏览器，再打开上面的真实登录入口；浏览器会使用已安装的证书，不需要再次上传文件。若重启后仍无法进入真实登录页，可在授权页改用“使用设备密钥”。</p>
       </div>
     </section>
 
