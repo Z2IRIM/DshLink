@@ -56,6 +56,9 @@ await apply(ctx, { configFile })
 
 const base = `http://127.0.0.1:${port}`
 const owner = { cookie: 'owner=ok' }
+const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+const isPng = (bytes) => bytes.length > 24 && bytes.subarray(0, 8).equals(PNG_SIG)
+const pngSize = (bytes) => `${bytes.readUInt32BE(16)}x${bytes.readUInt32BE(20)}`
 let failures = 0
 function check(label, ok, extra = '') {
   if (!ok) failures++
@@ -84,6 +87,26 @@ const json = async (res) => res.json().catch(() => ({}))
   check('default settings assistantName=DeepSeek', settings.settings?.assistantName === 'DeepSeek')
   check('default settings customAvatar=false', settings.settings?.customAvatar === false)
   check('admin settings requires owner', (await request('/m/admin/api/settings')).status === 401)
+
+  // The default avatar is an animated GIF preset: the page icon must be its
+  // still first frame while /m/avatar keeps serving the animation.
+  const icon = await request('/m/icon')
+  const iconBytes = Buffer.from(await icon.arrayBuffer())
+  check('/m/icon serves a still PNG first frame for GIF avatars',
+    icon.status === 200 && icon.headers.get('content-type') === 'image/png'
+    && isPng(iconBytes) && pngSize(iconBytes) === '224x224', `${icon.status} ${icon.headers.get('content-type')} ${pngSize(iconBytes)}`)
+  check('/m/icon is not the animated GIF payload', !iconBytes.subarray(0, 6).toString('ascii').startsWith('GIF'))
+  const fullAvatar = await request('/m/avatar')
+  check('/m/avatar still serves the animated GIF', fullAvatar.headers.get('content-type') === 'image/gif'
+    && (await fullAvatar.arrayBuffer()).byteLength > iconBytes.byteLength)
+  const rootFavicon = await request('/favicon.ico')
+  check('root /favicon.ico alias serves the avatar icon', rootFavicon.status === 200
+    && (await rootFavicon.arrayBuffer()).byteLength === iconBytes.byteLength)
+  const manifest = await json(await request('/m/manifest.webmanifest'))
+  const manifestIcon = manifest.icons?.[0]
+  check('manifest icon follows the avatar and uses the still PNG',
+    manifestIcon?.src === '/m/icon?v=h' && manifestIcon?.type === 'image/png'
+    && manifestIcon?.sizes === '224x224', JSON.stringify(manifestIcon))
 }
 
 // 2. avatarSize persistence + validation
@@ -125,6 +148,13 @@ const json = async (res) => res.json().catch(() => ({}))
   check('switch back to static preset a', back.status === 200 && (await json(back)).settings?.avatarAnimated === false)
   const servedBack = await request('/m/avatar')
   check('/m/avatar returns static JPEG again', servedBack.headers.get('content-type') === 'image/jpeg')
+  const iconBack = await request('/m/icon')
+  check('/m/icon returns the static preset image', iconBack.status === 200
+    && iconBack.headers.get('content-type') === 'image/jpeg')
+  const manifestBack = await json(await request('/m/manifest.webmanifest'))
+  check('manifest icon tracks the static preset', manifestBack.icons?.[0]?.src === '/m/icon?v=a'
+    && manifestBack.icons?.[0]?.type === 'image/jpeg' && manifestBack.icons?.[0]?.sizes === '256x256',
+  JSON.stringify(manifestBack.icons))
 }
 
 // 2c. assistant display name persistence + validation
@@ -184,6 +214,17 @@ const png = await fsp.readFile(new URL('./fixtures/avatar.png', import.meta.url)
   const ui = await json(await request('/m/api/ui'))
   check('ui carries avatarVersion', typeof ui.avatarVersion === 'string' && ui.avatarVersion.length > 0)
 
+  const customIcon = await request('/m/icon')
+  const customIconBytes = Buffer.from(await customIcon.arrayBuffer())
+  check('/m/icon serves the uploaded PNG', customIcon.status === 200
+    && customIcon.headers.get('content-type') === 'image/png' && customIconBytes.equals(png))
+  const customManifest = await json(await request('/m/manifest.webmanifest'))
+  const customManifestIcon = customManifest.icons?.[0]
+  check('manifest icon carries the custom avatar version and size',
+    customManifestIcon?.src === `/m/icon?v=${ui.avatarVersion}`
+    && customManifestIcon?.type === 'image/png' && customManifestIcon?.sizes === '64x64',
+    JSON.stringify(customManifestIcon))
+
   const disk = JSON.parse(await fsp.readFile(configFile, 'utf8'))
   check('config persists avatar=custom', disk.avatar === 'custom' && disk.avatarSize === 40)
   await fsp.access(path.join(tmp, 'lan-remote', 'avatar.custom'))
@@ -227,6 +268,16 @@ const png = await fsp.readFile(new URL('./fixtures/avatar.png', import.meta.url)
   const ui = await json(await request('/m/api/ui'))
   check('ui reports custom animated avatar', ui.avatar === 'custom' && ui.avatarAnimated === true
     && ui.avatarVersion === version, JSON.stringify(ui))
+  const gifIcon = await request('/m/icon')
+  const gifIconBytes = Buffer.from(await gifIcon.arrayBuffer())
+  check('/m/icon reduces a custom GIF to its first frame as PNG',
+    gifIcon.status === 200 && gifIcon.headers.get('content-type') === 'image/png'
+    && isPng(gifIconBytes) && pngSize(gifIconBytes) === '224x224')
+  const gifManifest = await json(await request('/m/manifest.webmanifest'))
+  check('manifest icon for a GIF avatar is the still PNG',
+    gifManifest.icons?.[0]?.src === `/m/icon?v=${version}`
+    && gifManifest.icons?.[0]?.type === 'image/png' && gifManifest.icons?.[0]?.sizes === '224x224',
+    JSON.stringify(gifManifest.icons))
 
   const toI = await request('/m/admin/api/settings', { method: 'PATCH', ownerOnly: true, body: { avatar: 'i' } })
   const dataI = await json(toI)
@@ -241,6 +292,33 @@ const png = await fsp.readFile(new URL('./fixtures/avatar.png', import.meta.url)
   const restored = await request('/m/avatar')
   check('/m/avatar serves GIF after switching back', restored.headers.get('content-type') === 'image/gif'
     && Buffer.from(await restored.arrayBuffer()).equals(gif))
+
+  // Non-square GIF imports are center-cropped to 1:1 while keeping animation.
+  const wideGif = await fsp.readFile(new URL('./fixtures/gif-non-square.gif', import.meta.url))
+  const croppedUpload = await request('/m/admin/api/avatar', {
+    method: 'POST', ownerOnly: true, body: wideGif, headers: { 'content-type': 'image/gif' },
+  })
+  const croppedData = await json(croppedUpload)
+  check('upload non-square animated GIF is accepted', croppedUpload.status === 200
+    && croppedData.settings?.avatar === 'custom' && croppedData.settings?.customAvatarAnimated === true
+    && typeof croppedData.settings?.avatarVersion === 'string', `${croppedUpload.status} ${JSON.stringify(croppedData)}`)
+  const croppedServed = await request('/m/avatar')
+  const croppedBytes = Buffer.from(await croppedServed.arrayBuffer())
+  check('/m/avatar stores the GIF cropped to a 1:1 square',
+    croppedServed.status === 200 && croppedServed.headers.get('content-type') === 'image/gif'
+    && croppedBytes.subarray(0, 6).toString('ascii').startsWith('GIF')
+    && croppedBytes.readUInt16LE(6) === 100 && croppedBytes.readUInt16LE(8) === 100
+    && !croppedBytes.equals(wideGif),
+  `${croppedBytes.readUInt16LE(6)}x${croppedBytes.readUInt16LE(8)} ${croppedBytes.length}`)
+  const croppedAdmin = await request('/m/admin/api/avatar', { ownerOnly: true })
+  check('/m/admin/api/avatar returns the cropped GIF',
+    croppedAdmin.status === 200 && Buffer.from(await croppedAdmin.arrayBuffer()).equals(croppedBytes))
+  const croppedIcon = await request('/m/icon')
+  const croppedIconBytes = Buffer.from(await croppedIcon.arrayBuffer())
+  check('/m/icon uses the cropped GIF first frame',
+    croppedIcon.status === 200 && croppedIcon.headers.get('content-type') === 'image/png'
+    && isPng(croppedIconBytes) && pngSize(croppedIconBytes) === '100x100',
+  `${croppedIcon.headers.get('content-type')} ${pngSize(croppedIconBytes)}`)
 }
 
 // 5. delete custom avatar
@@ -254,6 +332,11 @@ const png = await fsp.readFile(new URL('./fixtures/avatar.png', import.meta.url)
   check('admin avatar GET 404 after delete', (await request('/m/admin/api/avatar', { ownerOnly: true })).status === 404)
   const ui = await json(await request('/m/api/ui'))
   check('ui avatarVersion null after delete', ui.avatarVersion === null)
+  const fallbackIcon = await request('/m/icon')
+  const fallbackIconBytes = Buffer.from(await fallbackIcon.arrayBuffer())
+  check('icon falls back to the default GIF first frame after delete',
+    fallbackIcon.status === 200 && fallbackIcon.headers.get('content-type') === 'image/png'
+    && isPng(fallbackIconBytes) && pngSize(fallbackIconBytes) === '224x224')
   try { await fsp.access(path.join(tmp, 'lan-remote', 'avatar.custom')); check('avatar.custom removed', false) }
   catch { check('avatar.custom removed', true) }
   const disk = JSON.parse(await fsp.readFile(configFile, 'utf8'))

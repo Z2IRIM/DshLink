@@ -9,7 +9,7 @@
   "theme_color": "#0b0d11",
   "icons": [
     {
-      "src": "/m/avatar",
+      "src": "/m/icon",
       "sizes": "256x256",
       "purpose": "any"
     }

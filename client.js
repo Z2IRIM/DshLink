@@ -419,7 +419,7 @@ window.__ModuleLoader__.load({
     const MAX_CUSTOM_AVATAR_BYTES = 2 * 1024 * 1024
     const DEFAULT_ASSISTANT_NAME = 'DeepSeek'
     const MAX_ASSISTANT_NAME_LENGTH = 24
-    const DSHLINK_VERSION = '1.0.2'
+    const DSHLINK_VERSION = '1.0.3'
     const DSHLINK_REPO_URL = 'https://github.com/Z2IRIM/DshLink'
 
     function dynamicAvatarTag() {
@@ -510,6 +510,13 @@ window.__ModuleLoader__.load({
     function formatTime(value) {
       if (value === null || value === undefined) return '从未'
       try { return new Date(value).toLocaleString() } catch { return String(value) }
+    }
+
+    function updateSourceLabel(source) {
+      if (source === 'release') return 'GitHub Release'
+      if (source === 'tag') return 'Git 标签'
+      if (source === 'branch') return '默认分支 package.json'
+      return 'GitHub 仓库'
     }
 
     const HONEYPOT_FLAG_LABELS = {
@@ -773,6 +780,13 @@ window.__ModuleLoader__.load({
       const [editingPolicyUser, setEditingPolicyUser] = useState('')
       const [policyDraft, setPolicyDraft] = useState({ dailyTokenLimit: '', allowedModels: [] })
       const [guideChatNotice, setGuideChatNotice] = useState('')
+      const [pluginVersion, setPluginVersion] = useState(DSHLINK_VERSION)
+      const [updateInfo, setUpdateInfo] = useState(undefined)
+      const [updateChecking, setUpdateChecking] = useState(false)
+      const [updateApplying, setUpdateApplying] = useState(false)
+      const [updateChecked, setUpdateChecked] = useState(false)
+      const [updateError, setUpdateError] = useState('')
+      const [updateNotice, setUpdateNotice] = useState('')
 
       const load = useCallback(async () => {
         try {
@@ -789,6 +803,7 @@ window.__ModuleLoader__.load({
             admin('/models').catch(() => ({ available: false, groups: [] })),
           ])
           setOverview(o)
+          if (typeof o?.version === 'string' && o.version !== '') setPluginVersion(o.version)
           setUsers(u.users)
           setSettings({
             publicUrl: s.settings?.publicUrl ?? '',
@@ -832,7 +847,54 @@ window.__ModuleLoader__.load({
           setModelCatalog(models?.available === true ? models : { groups: [] })
         } catch (e) { setError(e.message) }
       }, [])
+
+      const checkPluginUpdate = useCallback(async (force = false) => {
+        if (updateChecking || updateApplying) return
+        setUpdateChecking(true)
+        setUpdateError('')
+        setUpdateNotice('')
+        try {
+          const info = await admin('/update/check' + (force ? '?force=1' : ''))
+          setUpdateInfo(info)
+          if (typeof info.currentVersion === 'string') setPluginVersion(info.currentVersion)
+        } catch (e) {
+          setUpdateError(e.message || '检查更新失败')
+        } finally {
+          setUpdateChecking(false)
+        }
+      }, [updateChecking, updateApplying])
+
+      const applyPluginUpdate = useCallback(async () => {
+        if (updateApplying || updateChecking || !updateInfo?.latestVersion) return
+        setUpdateApplying(true)
+        setUpdateError('')
+        setUpdateNotice('')
+        try {
+          const result = await admin('/update/apply', {
+            method: 'POST',
+            body: JSON.stringify({ version: updateInfo.latestVersion }),
+          })
+          const version = result.toVersion || result.latestVersion || updateInfo.latestVersion
+          setPluginVersion(version)
+          setUpdateInfo({ ...updateInfo, currentVersion: version, latestVersion: version, available: false })
+          setUpdateNotice(result.message || (result.updated === false
+            ? `当前已是最新版本 v${version}。`
+            : `已更新到 v${version}，重启 DSH 后生效。`))
+          setUpdateChecked(true)
+        } catch (e) {
+          setUpdateError(e.message || '更新失败')
+        } finally {
+          setUpdateApplying(false)
+        }
+      }, [updateApplying, updateChecking, updateInfo])
+
       useEffect(() => { load() }, [load])
+
+      useEffect(() => {
+        if (activeTab !== 'about' || updateChecked) return
+        setUpdateChecked(true)
+        void checkPluginUpdate(false)
+      }, [activeTab, updateChecked, checkPluginUpdate])
 
       useEffect(() => {
         if (!certDialog) return undefined
@@ -1971,7 +2033,7 @@ window.__ModuleLoader__.load({
             assistantNameMessage ? h('p', { style: { margin: 0, color: 'var(--dsw-alias-state-success-primary)' } }, assistantNameMessage) : null,
             assistantNameError ? h('p', { style: { margin: 0, color: 'var(--dsw-alias-state-error-primary)' } }, assistantNameError) : null,
           ),
-          h('p', { style: hintStyle }, '头像用于远程端欢迎页、登录页和对话页助手头像；选择后立即保存并实时同步。静态图片会居中裁剪为 256×256，GIF 会保留动态效果。'),
+          h('p', { style: hintStyle }, '头像用于远程端欢迎页、登录页和对话页助手头像；选择后立即保存并实时同步。静态图片会居中裁剪为 256×256，GIF 会居中裁剪为 1:1 方形并保留动态效果。'),
           h('div', { style: { display: 'flex', gap: 12, flexWrap: 'wrap' } },
             AVATARS.map((item) => {
               const selected = avatar === item.id
@@ -3633,7 +3695,7 @@ window.__ModuleLoader__.load({
               h('div', { style: { display: 'grid', gap: 6, justifyItems: 'center' } },
                 h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, flexWrap: 'wrap' } },
                   h('h4', { style: { margin: 0, fontSize: 23, fontWeight: 700, letterSpacing: '-0.02em', lineHeight: 1.2 } }, 'DshLink'),
-                  h(Badge, null, `v${DSHLINK_VERSION}`),
+                  h(Badge, null, `v${pluginVersion}`),
                   h(Badge, null, 'MIT License'),
                 ),
                 h('div', { style: { fontSize: 13, fontWeight: 500, color: 'var(--dsw-alias-label-secondary)' } }, 'DeepSeek Harness 的远程移动端访问插件'),
@@ -3655,6 +3717,57 @@ window.__ModuleLoader__.load({
                 }, '配置指引 ↗'),
               ),
             ),
+          ),
+          h('div', { style: { ...panelStyle, gap: 10 } },
+            h('div', { style: panelHeaderStyle },
+              h('span', { style: panelTitleStyle }, '检查更新'),
+              updateInfo
+                ? h(Badge, { tone: updateInfo.available ? 'warn' : 'ok', dot: true },
+                  updateInfo.available ? `发现新版本 v${updateInfo.latestVersion}` : '已是最新版本')
+                : null,
+              h('span', { style: { flex: 1 } }),
+              h('button', {
+                type: 'button',
+                style: disabledButtonStyle(buttonStyle, updateChecking || updateApplying),
+                disabled: updateChecking || updateApplying,
+                onClick: () => { void checkPluginUpdate(true) },
+              }, updateChecking ? '检查中…' : '检查更新'),
+            ),
+            h('p', { style: hintStyle },
+              updateInfo
+                ? `当前 v${pluginVersion} · 仓库版本 v${updateInfo.latestVersion} · 来源：${updateSourceLabel(updateInfo.source)}${updateInfo.checkedAt ? ` · 检查于 ${formatTime(updateInfo.checkedAt)}` : ''}`
+                : '打开“关于”页时会自动检查 GitHub 仓库最新版本，也可点击“检查更新”手动刷新。'),
+            updateInfo?.available ? h('div', { style: rowStyle },
+              h('button', {
+                type: 'button',
+                style: disabledButtonStyle(primaryStyle, updateApplying),
+                disabled: updateApplying,
+                onClick: () => { void applyPluginUpdate() },
+              }, updateApplying ? '更新中…' : `一键更新到 v${updateInfo.latestVersion}`),
+              updateInfo.htmlUrl ? h('a', {
+                ...externalLinkProps(updateInfo.htmlUrl),
+                style: { ...buttonStyle, display: 'inline-flex', alignItems: 'center', textDecoration: 'none', whiteSpace: 'nowrap' },
+              }, '查看发布说明 ↗') : null,
+            ) : null,
+            updateInfo?.available && updateInfo.notes ? h('pre', {
+              style: {
+                margin: 0, padding: '8px 10px', borderRadius: 10,
+                border: '1px solid var(--dsw-alias-border-l1)', background: 'var(--dsw-alias-bg-layer-2)',
+                color: 'var(--dsw-alias-label-secondary)', fontSize: 11.5, lineHeight: 1.55,
+                maxHeight: 140, overflow: 'auto', whiteSpace: 'pre-wrap', wordBreak: 'break-word',
+                fontFamily: 'inherit',
+              },
+            }, updateInfo.notes) : null,
+            updateNotice ? h('div', {
+              style: {
+                padding: '8px 10px', borderRadius: 10, border: '1px solid var(--dsw-alias-border-l1)',
+                background: 'var(--dsw-alias-bg-layer-2)', color: 'var(--dsw-alias-state-success-primary)',
+                fontSize: 12, lineHeight: 1.55, wordBreak: 'break-word',
+              },
+            }, updateNotice) : null,
+            updateError ? h('p', { style: errorTextStyle }, updateError) : null,
+            h('p', { style: hintStyle },
+              '一键更新会从 GitHub 下载最新版本并覆盖插件运行文件，重启 DSH 后生效；用户数据、配置和证书仍保存在 $DSH_HOME，不会被改动。'),
           ),
           h('div', { style: { display: 'grid', gap: 10, gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))' } },
             aboutFeatureCard({

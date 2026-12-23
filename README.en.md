@@ -5,7 +5,7 @@
 # DshLink
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Release](https://img.shields.io/badge/release-v1.0.2-5b8cff.svg)](CHANGELOG.md)
+[![Release](https://img.shields.io/badge/release-v1.0.3-5b8cff.svg)](CHANGELOG.md)
 [![Website](https://img.shields.io/badge/website-English%20%7C%20中文-9b7cff.svg)](https://z2irim.github.io/DshLink/)
 
 English | [简体中文](README.md)
@@ -15,7 +15,7 @@ DshLink is a remote mobile-access plugin for DeepSeek Harness. It serves the com
 - Project page (English): <https://z2irim.github.io/DshLink/>
 - Project page (Chinese): <https://z2irim.github.io/DshLink/zh.html>
 - Repository: <https://github.com/Z2IRIM/DshLink>
-- Current version: v1.0.2 ([changelog](CHANGELOG.md))
+- Current version: v1.0.3 ([changelog](CHANGELOG.md))
 
 ## Highlights
 
@@ -27,7 +27,9 @@ DshLink is a remote mobile-access plugin for DeepSeek Harness. It serves the com
 - **Document preview**: Word, Excel, PowerPoint and PDF files are rendered page-by-page to PNG by the Host `officeKit` and lazy-loaded in the mobile preview, so they work on browsers without an inline PDF viewer. Excel converts to PDF first; page count and page dimensions travel in response headers.
 - **Archive preview**: ZIP (store/deflate), TAR, TAR.GZ/TGZ and single-file GZ attachments and workspace references are listed through `GET /m/api/sessions/:id/archive`, `archive-entry` and `archive-page`. Entries show path, size, time and directory/encrypted/unsupported flags; text, Markdown, HTML, image, PDF and Office entries open inside the same preview with a Return button, and each entry or the whole archive can be downloaded. Extraction stays in memory (no archive paths are written to disk), with a 50 MB source/entry limit, 2000-entry listing cap, and rejection of encrypted entries and malformed archives. 7Z/RAR/TAR.BZ2/TAR.XZ/TAR.ZST show an unsupported notice while keeping the download action.
 - **Desktop layout**: at viewport widths of 1000px and above the remote client pins the session list as a left sidebar and uses the remaining width for the app bar, thread and composer (content max-width 860px); narrower screens keep the centered single-column drawer layout.
+- **Conversation errors**: when a turn ends with a failure, the remote thread shows the same error row as DSH Desktop (derived from the `turn/end` reason): a failed turn shows "本轮运行失败" with its message and code, with desktop-matching Chinese explanations for `AUTH`, quota and sign-in-required codes; a sign-out or interrupted turn shows "任务已停止" with the corresponding explanation. Tool failures keep showing "失败 / 错误输出". The Host also relays turn-less live failures (`api-session/error`) to Remote pages viewing that session as a `session-error` event on `/m/api/events`, briefly shown in the composer status line. Completed, max-tokens and user-cancelled turns add no error row.
 - **Settings card**: manage users, devices, domains/certificates, Tunnel, honeypot logs, remote appearance and the project About tab from the DshLink plugin panel.
+- **One-click updates**: opening the About tab checks the DshLink GitHub repository (Releases, tags and the default branch `package.json`) for the newest stable version, shows the current/latest version and release notes, and offers **Check for updates** and **Update to vX.Y.Z**. The downloaded archive is verified and its managed runtime files replace the installed ones with atomic per-file writes and rollback on failure; user data, configuration and certificates under `$DSH_HOME` are untouched. Restart DSH after updating.
 - **Workspace isolation (optional)**: a `gateway` mode with a separate runtime per user, documented in [docs/ISOLATION.md](docs/ISOLATION.md).
 
 Remote-client sample screenshots (demo data only, rendered from the bundled pages): [preview/remote/README.md](preview/remote/README.md).

@@ -1,5 +1,12 @@
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html, body { margin: 0; height: 100%; }
+html, body { margin: 0; height: 100%; overscroll-behavior: none; }
+/* The remote client is a full-height app, never a scrolling document. Lock the
+   root scroll view while the app is open so iOS Safari/PWA cannot rubber-band
+   the whole UI (most visible in an empty conversation) and Android Chrome
+   cannot turn the same pull into pull-to-refresh. The login view is not
+   locked, so its form can still scroll when the viewport is short. */
+html.app-live, html.app-live body { overflow: hidden; overscroll-behavior: none; }
+html.app-live body { position: fixed; inset: 0; width: 100%; }
 [hidden] { display: none !important; }
 /* The Remote uses its own long-press text actions; native selection & callouts stay off. */
 html, body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
@@ -327,7 +334,8 @@ code { font-family: var(--dsw-mono); font-size: .9em; padding: 1px 5px; border-r
 .empty-sessions { padding: 24px 12px; color: var(--text-tertiary); font-size: 12.5px; text-align: center; }
 
 /* ── 消息流 ───────────────────────────────────────────── */
-.chat { min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.chat { min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: none; -webkit-overflow-scrolling: touch; }
+.session-list, .sheet, .inbox-tray, .meter-popover, .receipt-pre, .file-preview-body, .file-preview-code, .diff-modal-body { overscroll-behavior: contain; }
 .stream { width: 100%; max-width: 640px; min-width: 0; margin: 0 auto; padding: calc(16px + var(--header-inset, 56px)) 16px calc(28px + var(--dock-inset, 140px)); display: flex; flex-direction: column; gap: 18px; }
 .chat, .session-list, .code pre, .diff, .terminal, .waterfall, .approval { scrollbar-width: thin; scrollbar-color: var(--border-l3) transparent; }
 .chat::-webkit-scrollbar, .session-list::-webkit-scrollbar, .code pre::-webkit-scrollbar { width: 6px; height: 6px; }
@@ -489,6 +497,24 @@ details > summary { cursor: pointer; touch-action: manipulation; }
 .receipt-state { flex: none; color: var(--success); font-size: 10.5px; }
 .receipt-state.running { color: var(--accent); }
 .receipt-state.error { color: var(--danger); }
+
+/* Terminal turn failure row, matching the DSH conversation error row. */
+.turn-error-row {
+  display: flex; align-items: flex-start; gap: 8px; width: 100%; min-width: 0;
+  padding: 9px 12px; border-radius: 12px;
+  background: color-mix(in srgb, var(--danger) 9%, transparent);
+  border: 1px solid color-mix(in srgb, var(--danger) 30%, var(--border-l1));
+  animation: reply-loading-in 240ms var(--motion-ease) backwards;
+}
+.turn-error-dot { flex: none; width: 7px; height: 7px; margin-top: 5px; border-radius: 50%; background: var(--danger); }
+.turn-error-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.turn-error-title { font-size: 12.5px; font-weight: 600; color: var(--text-primary); }
+.turn-error-message { font-size: 12.5px; line-height: 1.55; color: var(--text-secondary); white-space: pre-wrap; overflow-wrap: anywhere; }
+.turn-error-code {
+  flex: none; max-width: 40%; padding: 1px 6px; border-radius: 6px;
+  background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger);
+  font: 10.5px/1.5 var(--dsw-mono); overflow-wrap: anywhere;
+}
 
 .code { max-width: 100%; background: var(--code-bg); border: 1px solid var(--code-border); border-radius: 14px; overflow: hidden; }
 .code-head { display: flex; align-items: center; justify-content: space-between; padding: 6px 8px 6px 12px; font-size: 11.5px; color: #8f98ab; background: rgba(255, 255, 255, .03); }

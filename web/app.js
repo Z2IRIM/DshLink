@@ -579,6 +579,7 @@
     expandedChangesCards.clear()
     syncLoadingIndicator()
     app.hidden = true
+    document.documentElement.classList.remove('app-live')
     scheduleAppViewport()
     loginView.hidden = false
     $('#loginServer').textContent = location.origin
@@ -603,9 +604,18 @@
     clearTimeout(state.hintTimer)
   }
 
+  function avatarTag() {
+    return state.avatar === 'custom' ? state.avatarVersion : state.avatar
+  }
   function avatarUrl() {
-    const tag = state.avatar === 'custom' ? state.avatarVersion : state.avatar
+    const tag = avatarTag()
     return tag ? `/m/avatar?v=${encodeURIComponent(tag)}` : '/m/avatar'
+  }
+  // The tab / home-screen icon is always the still version of the avatar
+  // (GIF avatars are reduced to their first frame by the server).
+  function iconUrl() {
+    const tag = avatarTag()
+    return tag ? `/m/icon?v=${encodeURIComponent(tag)}` : '/m/icon'
   }
   function refreshAvatarImages() {
     const href = avatarUrl()
@@ -637,9 +647,14 @@
     state.avatarAnimated = data?.avatarAnimated === true
     if (typeof data?.assistantName === 'string' && data.assistantName.trim() !== '') state.assistantName = data.assistantName.trim()
     // The page icon (tab + home screen) and every visible avatar follow the configured avatar.
-    const iconHref = avatarUrl()
+    const iconHref = iconUrl()
     for (const link of [$('#favicon'), $('#touchIcon')]) {
       if (link) link.href = iconHref
+    }
+    const manifest = $('#manifestLink')
+    if (manifest) {
+      const tag = avatarTag()
+      manifest.href = tag ? `/m/manifest.webmanifest?v=${encodeURIComponent(tag)}` : '/m/manifest.webmanifest'
     }
     refreshAvatarImages()
     refreshAssistantName()
@@ -699,6 +714,7 @@
 
   function enterApp() {
     loginView.hidden = true
+    document.documentElement.classList.add('app-live')
     app.hidden = false
     scheduleAppViewport()
     autosize()
@@ -782,6 +798,18 @@
         state.pendingReplies.set(sessionId, { time: Number(data.time) || Date.now(), seq })
         savePendingReplies()
         renderSessions()
+      } catch {}
+    })
+    source.addEventListener('session-error', (event) => {
+      noteRxText(event.data)
+      try {
+        const data = JSON.parse(event.data)
+        const sessionId = typeof data?.sessionId === 'string' ? data.sessionId : ''
+        const message = typeof data?.message === 'string' ? data.message : ''
+        if (sessionId === '' || message === '' || sessionId !== state.currentId) return
+        // Live failures have no turn position to place a durable row at; show
+        // them in the composer status line like other immediate failures.
+        hint(message)
       } catch {}
     })
     source.addEventListener('waterfall', (event) => {
@@ -3602,6 +3630,34 @@
     return { text, reasoning }
   }
 
+  // DSH derives a conversation's terminal failure row from the durable
+  // `turn/end` reason. Mirror that derivation here so the Remote conversation
+  // shows the same failure message and code as the desktop client.
+  function turnFailureNotice(reason) {
+    if (!reason || typeof reason !== 'object') return null
+    if (reason.kind === 'error') {
+      const error = reason.error && typeof reason.error === 'object' ? reason.error : {}
+      const code = typeof error.code === 'string' ? error.code : undefined
+      const message = typeof error.message === 'string' ? error.message : ''
+      if (code === 'ACCOUNT_SIGNED_OUT') return { title: '任务已停止', message: '任务已因退出 DeepSeek 登录而停止。', code }
+      if (code === 'INTERRUPTED') return { title: '任务已停止', message: 'DSH 进程在本轮完成前退出（例如被强制结束、崩溃或关闭超时），重新启动后本轮已中止。未完成的工具调用结果未知。', code }
+      if (code === 'ACCOUNT_SIGN_IN_REQUIRED') return { title: '本轮运行失败', message: '请先登录 DeepSeek，并确认请求地址支持账号认证。', code }
+      if (code === 'QUOTA' || code === 'ACCOUNT_QUOTA') return { title: '本轮运行失败', message: '当前请求的额度已用尽', code }
+      if (code === 'AUTH') return { title: '本轮运行失败', message: 'API 密钥无效', code }
+      return { title: '本轮运行失败', message, ...(code === undefined ? {} : { code }) }
+    }
+    if (reason.kind === 'aborted') {
+      if (reason.reason?.kind === 'hook' && reason.reason.reason === 'deepseek-account/signed-out') {
+        return { title: '任务已停止', message: '任务已因退出 DeepSeek 登录而停止。', code: 'ACCOUNT_SIGNED_OUT' }
+      }
+      return null
+    }
+    if (reason.kind === 'interrupted') {
+      return { title: '任务已停止', message: 'DSH 进程在本轮完成前退出（例如被强制结束、崩溃或关闭超时），重新启动后本轮已中止。未完成的工具调用结果未知。', code: 'INTERRUPTED' }
+    }
+    return null
+  }
+
   function applyFrame(frame) {
     if (!frame || typeof frame !== 'object') return
     if (frame.type === 'snapshot') {
@@ -3734,10 +3790,20 @@
       case 'turn/start':
         target.running = true
         break
-      case 'turn/end':
+      case 'turn/end': {
         target.running = false
         target.live = null
+        const failure = turnFailureNotice(data?.reason)
+        if (failure) {
+          target.items.push({
+            kind: 'error', seq: event.seq, time: event.time,
+            title: failure.title, message: failure.message,
+            ...(failure.code === undefined ? {} : { code: failure.code }),
+            rev: nextItemRev(),
+          })
+        }
         break
+      }
       case 'user/message': {
         if (data.source?.kind !== 'user') break
         const { text, attachments } = splitUserContent(data.content)
@@ -5314,6 +5380,19 @@
     streamCache = nextCache
   }
 
+  function renderTurnError(item) {
+    const wrap = el('div', 'turn-error-row')
+    wrap.setAttribute('role', 'status')
+    wrap.dataset.turnError = ''
+    wrap.append(el('span', 'turn-error-dot'))
+    const copy = el('div', 'turn-error-copy')
+    copy.append(el('span', 'turn-error-title', item.title || '本轮运行失败'))
+    if (item.message) copy.append(el('span', 'turn-error-message', item.message))
+    wrap.append(copy)
+    if (item.code) wrap.append(el('code', 'turn-error-code', item.code))
+    return wrap
+  }
+
   function renderStream(forceScroll = false, preserveScroll = false) {
     const previousHeight = chat.scrollHeight
     const previousTop = chat.scrollTop
@@ -5383,6 +5462,15 @@
           build: () => renderItem(item),
         })
         group = { items: [] }
+      } else if (item.kind === 'error') {
+        flushGroup(false)
+        ensureDay(item)
+        units.push({
+          key: `error:${item.seq}`,
+          rev: `error:${item.rev ?? item.seq ?? ''}`,
+          build: () => renderTurnError(item),
+        })
+        group = null
       } else {
         if (!group) {
           ensureDay(item)
@@ -6898,6 +6986,62 @@
     showLogin()
   })
 
+  // ── browser overscroll guard ───────────────────────────────────────
+  // CSS locks the root scroll view while the app is open, but iOS Safari/PWA
+  // still rubber-bands the web view when a gesture has no scroll container to
+  // consume it (an empty conversation is the common case). Attach a
+  // non-passive touchmove guard for one gesture only when nothing scrollable
+  // is under the finger; real conversation scrolling therefore stays on the
+  // compositor fast path, and text fields keep their native caret gestures.
+  const OVERSCROLL_TOUCH_SLOP_PX = 6
+  const overscroll = { tracking: false, locked: false, startX: 0, startY: 0 }
+  function touchAllowsNativeScroll(target) {
+    if (!(target instanceof Element)) return false
+    if (target.closest('input, textarea, select, [contenteditable]')) return true
+    let node = target
+    while (node && node !== document.body && node !== document.documentElement) {
+      const style = getComputedStyle(node)
+      if (style.touchAction === 'none') return true
+      const overflowY = style.overflowY
+      if ((overflowY === 'auto' || overflowY === 'scroll') && node.scrollHeight > node.clientHeight + 1) return true
+      node = node.parentElement
+    }
+    return false
+  }
+  function endOverscrollGuard() {
+    if (!overscroll.tracking) return
+    document.removeEventListener('touchmove', onOverscrollTouchMove)
+    overscroll.tracking = false
+    overscroll.locked = false
+  }
+  function onOverscrollTouchMove(event) {
+    if (!overscroll.tracking) return
+    if (event.touches.length !== 1) { endOverscrollGuard(); return }
+    const touch = event.touches[0]
+    const dx = touch.clientX - overscroll.startX
+    const dy = touch.clientY - overscroll.startY
+    if (!overscroll.locked) {
+      if (Math.abs(dy) < OVERSCROLL_TOUCH_SLOP_PX || Math.abs(dy) <= Math.abs(dx)) return
+      overscroll.locked = true
+    }
+    // A horizontal drag cannot drive the vertical root scroll view.
+    if (Math.abs(dx) > Math.abs(dy) * 1.25) return
+    if (event.cancelable) event.preventDefault()
+  }
+  document.addEventListener('touchstart', (event) => {
+    endOverscrollGuard()
+    if (app.hidden || event.touches.length !== 1) return
+    if (touchAllowsNativeScroll(event.target)) return
+    const touch = event.touches[0]
+    overscroll.tracking = true
+    overscroll.locked = false
+    overscroll.startX = touch.clientX
+    overscroll.startY = touch.clientY
+    document.addEventListener('touchmove', onOverscrollTouchMove, { passive: false })
+  }, { passive: true })
+  document.addEventListener('touchend', endOverscrollGuard, { passive: true })
+  document.addEventListener('touchcancel', endOverscrollGuard, { passive: true })
+
   // ── iOS keyboard frame ─────────────────────────────────────────────
   // Safari keeps the layout viewport (and 100dvh) at full height when the
   // keyboard opens. Track the smaller visual viewport instead, and undo the
@@ -6945,7 +7089,11 @@
       clearAppHeight()
     }
 
-    if (!app.hidden && atZoom1 && !shortOccluder && (window.scrollY !== 0 || vv.offsetTop !== 0)) {
+    // Only undo a keyboard reveal-pan. Snapping on every scroll event turned
+    // an accidental root rubber-band into a visible fight/jitter during the
+    // pull instead of letting the overscroll guard prevent it in the first place.
+    if (!app.hidden && atZoom1 && !shortOccluder && (focused || keyboardOpen)
+      && (window.scrollY !== 0 || vv.offsetTop !== 0)) {
       window.scrollTo(0, 0)
     }
   }

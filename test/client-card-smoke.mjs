@@ -6,6 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const source = await fsp.readFile(path.join(root, 'client.js'), 'utf8')
+const packageVersion = JSON.parse(await fsp.readFile(path.join(root, 'package.json'), 'utf8')).version
 if (!source.includes("activeTab")) throw new Error('settings card tabs missing')
 
 let captured = null
@@ -409,7 +410,7 @@ if (appearanceTab) {
     const firstHeroChild = aboutHeroContent?.children?.[0]
     check('about panel shows the logo first in the hero', firstHeroChild?.type === 'img'
       && String(firstHeroChild.props?.src ?? '').startsWith('data:image/webp;base64,'))
-    check('about panel shows project name and version', aboutText.includes('DshLink') && aboutText.includes('v1.0.1'))
+    check('about panel shows project name and version', aboutText.includes('DshLink') && aboutText.includes(`v${packageVersion}`))
     check('about panel shows the project introduction',
       aboutText.includes('DeepSeek Harness 的远程移动端访问插件') && aboutText.includes('MIT License'))
     check('about panel lists the feature highlights',
@@ -417,6 +418,8 @@ if (appearanceTab) {
     check('about panel links to the repository and guide',
       aboutData.anchors.some((anchor) => String(anchor.props?.href ?? '').includes('github.com/Z2IRIM/DshLink'))
         && aboutData.anchors.some((anchor) => String(anchor.props?.href ?? '').includes('/m/guide')))
+    check('about panel includes update controls',
+      aboutText.includes('检查更新') && aboutText.includes('自动检查 GitHub 仓库最新版本'))
   }
 }
 

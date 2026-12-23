@@ -18,13 +18,19 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const bootstrap = await fsp.readFile(new URL('../.dev-home/lan-remote/bootstrap.txt', import.meta.url), 'utf8')
 const password = /password:\s*(.+)/.exec(bootstrap)[1].trim()
 
-// manifest + avatar endpoint
+// manifest + static icon endpoint (the default avatar "h" is an animated GIF)
 {
   const manifest = await (await fetch(BASE + '/m/manifest.webmanifest')).json()
   const icon = manifest.icons?.[0]
-  check('manifest icon points at /m/avatar', icon?.src === '/m/avatar' && icon?.sizes === '256x256', JSON.stringify(icon))
+  check('manifest icon points at the still avatar icon',
+    icon?.src === '/m/icon?v=h' && icon?.type === 'image/png' && icon?.sizes === '224x224', JSON.stringify(icon))
+  const iconRes = await fetch(BASE + '/m/icon')
+  const iconBytes = Buffer.from(await iconRes.arrayBuffer())
+  check('/m/icon serves a PNG first frame', iconRes.status === 200
+    && iconRes.headers.get('content-type') === 'image/png'
+    && iconBytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])), iconRes.headers.get('content-type'))
   const avatar = await fetch(BASE + '/m/avatar')
-  check('/m/avatar serves image', avatar.status === 200 && /^image\//.test(avatar.headers.get('content-type') || ''), avatar.headers.get('content-type'))
+  check('/m/avatar still serves the animated GIF', avatar.status === 200 && avatar.headers.get('content-type') === 'image/gif', avatar.headers.get('content-type'))
 }
 
 const profile = await fsp.mkdtemp(path.join(os.tmpdir(), 'dsh-icon-'))
@@ -67,28 +73,50 @@ try {
     icon: document.getElementById('favicon')?.href ?? '',
     touch: document.getElementById('touchIcon')?.href ?? '',
   }))()`)
-  check('favicon uses the avatar endpoint', links.icon.startsWith(BASE + '/m/avatar'), links.icon)
-  check('apple touch icon uses the avatar endpoint', links.touch.startsWith(BASE + '/m/avatar'), links.touch)
+  check('favicon uses the still avatar icon endpoint', links.icon.startsWith(BASE + '/m/icon'), links.icon)
+  check('apple touch icon uses the still avatar icon endpoint', links.touch.startsWith(BASE + '/m/icon'), links.touch)
 
-  // upload a custom avatar, then reload: both icons must carry the new version
+  // upload a custom PNG avatar; both icons must switch live to its new version
   const png = await fsp.readFile(new URL('./fixtures/avatar.png', import.meta.url))
   const upload = await fetch(BASE + '/m/admin/api/avatar', {
     method: 'POST', headers: { cookie: 'owner=ok', 'content-type': 'image/png' }, body: png,
   })
   const version = (await upload.json()).settings?.avatarVersion
   check('custom avatar uploaded', upload.status === 200 && typeof version === 'string' && version.length > 0)
-  await send('Page.reload')
   await waitFor(`document.getElementById('favicon')?.href.includes(${JSON.stringify('?v=' + version)})`, 8000)
   const links2 = await evalJs(`(() => ({
     icon: document.getElementById('favicon')?.href ?? '',
     touch: document.getElementById('touchIcon')?.href ?? '',
   }))()`)
-  check('favicon switches to the new avatar version', links2.icon === `${BASE}/m/avatar?v=${version}`, links2.icon)
-  check('touch icon switches to the new avatar version', links2.touch === `${BASE}/m/avatar?v=${version}`, links2.touch)
+  check('favicon switches to the new avatar version', links2.icon === `${BASE}/m/icon?v=${version}`, links2.icon)
+  check('touch icon switches to the new avatar version', links2.touch === `${BASE}/m/icon?v=${version}`, links2.touch)
+
+  // upload a custom animated GIF; the page icon must stay a still PNG first frame
+  const gif = await fsp.readFile(new URL('../web/avatars/h.gif', import.meta.url))
+  const gifUpload = await fetch(BASE + '/m/admin/api/avatar', {
+    method: 'POST', headers: { cookie: 'owner=ok', 'content-type': 'image/gif' }, body: gif,
+  })
+  const gifVersion = (await gifUpload.json()).settings?.avatarVersion
+  check('custom GIF avatar uploaded', gifUpload.status === 200 && typeof gifVersion === 'string' && gifVersion.length > 0)
+  await waitFor(`document.getElementById('favicon')?.href.includes(${JSON.stringify('?v=' + gifVersion)})`, 8000)
+  const gifIcon = await fetch(BASE + '/m/icon?v=' + encodeURIComponent(gifVersion))
+  const gifIconBytes = Buffer.from(await gifIcon.arrayBuffer())
+  check('GIF avatar favicon is a static PNG first frame',
+    gifIcon.status === 200 && gifIcon.headers.get('content-type') === 'image/png'
+    && gifIconBytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])), gifIcon.headers.get('content-type'))
+  const gifLinks = await evalJs(`(() => ({
+    icon: document.getElementById('favicon')?.href ?? '',
+    touch: document.getElementById('touchIcon')?.href ?? '',
+  }))()`)
+  check('favicon carries the GIF avatar version', gifLinks.icon === `${BASE}/m/icon?v=${gifVersion}`, gifLinks.icon)
+  check('touch icon carries the GIF avatar version', gifLinks.touch === `${BASE}/m/icon?v=${gifVersion}`, gifLinks.touch)
 
   // restore: back to preset f, drop the custom upload
   await fetch(BASE + '/m/admin/api/settings', { method: 'PATCH', headers: { cookie: 'owner=ok', 'content-type': 'application/json' }, body: JSON.stringify({ avatar: 'f' }) })
   await fetch(BASE + '/m/admin/api/avatar', { method: 'DELETE', headers: { cookie: 'owner=ok' } })
+  await waitFor(`document.getElementById('favicon')?.href.endsWith('/m/icon?v=f')`, 8000)
+  const links3 = await evalJs(`document.getElementById('favicon')?.href ?? ''`)
+  check('favicon returns to the static preset version', links3 === `${BASE}/m/icon?v=f`, links3)
 } catch (error) {
   failures += 1
   console.log('ERROR', error.stack || error.message)

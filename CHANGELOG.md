@@ -2,6 +2,25 @@
 
 All notable changes to DshLink are documented in this file.
 
+## [Unreleased]
+
+### Added
+
+- Remote conversations now show terminal turn failures as error rows, matching DSH Desktop's `turn-error` notice derived from `turn/end`: failed turns display `本轮运行失败` with the failure message and code (with desktop-matching text for `AUTH`, quota, sign-in-required, signed-out and interrupted cases), while sign-out and interrupted turns display `任务已停止`. Tool failures keep their existing `失败 / 错误输出` presentation; completed, max-tokens and user-cancelled turns add no row.
+- The Host relays live `api-session/error` failures (which have no turn position) to connected Remote pages as a `session-error` SSE event; an open conversation shows the message briefly in the composer status line.
+- Remote page icons (favicon, Apple touch icon and PWA manifest icon) now follow the configured avatar live. They are served by `/m/icon` (with `/favicon.ico` and `/apple-touch-icon.png` aliases), and GIF avatars are reduced server-side to a still PNG of their first frame while `/m/avatar` keeps serving the animation.
+- Custom animated GIF avatars remain animated, but uploads are now center-cropped to a 1:1 square on import. All frames, delays, loop count, transparency, disposal methods and palettes are preserved; already-square GIFs are stored unchanged, and the derived page icon uses the cropped first frame.
+
+### Fixed
+
+- Fixed a DSH host crash when SSE responses ended while their keep-alive ping was still scheduled: `res.write()` after `res.end()` reports `ERR_STREAM_WRITE_AFTER_END` as an asynchronous `error` event on the (compression-wrapped) response rather than a throw, so the `try/catch` around the write did not catch it and the unhandled error killed the whole host process. Ping timers now stop on `finish`/`close`/`error`, writes are skipped once a response is no longer writable, every `/m` response carries an `error` listener, and teardown stops every SSE ping timer and closes all SSE responses (including per-session follow streams) before they can be written to again. Added `test/sse-teardown.mjs`.
+
+## [1.0.3] — 2026-12-22
+
+### Added
+
+- One-click plugin updates on the About tab. Opening the tab automatically checks the DshLink GitHub repository (Releases, tags and the default branch `package.json`) for the newest stable version, shows the current/latest version and release notes, and offers **检查更新** plus **一键更新到 vX.Y.Z**. The Host downloads the matching archive, verifies its package identity/version and bundle files, then atomically replaces only the package's managed runtime files with in-memory rollback on failure. User data, configuration and certificates under `$DSH_HOME` are untouched; restart DSH after the update. New owner/admin endpoints: `GET /m/admin/api/update/check` and `POST /m/admin/api/update/apply`. Set `DSHLINK_GITHUB_TOKEN` to raise GitHub API rate limits for update checks.
+
 ## [1.0.2] — 2026-12-22
 
 ### Added
@@ -43,6 +62,7 @@ First public release. DshLink is released under the MIT License by Z2IRIM and De
 
 - Chinese README, Cloudflare / Tunnel / WAF guide, workspace isolation guide, and a bilingual static landing page in `docs/`.
 
+[1.0.3]: https://github.com/Z2IRIM/DshLink/releases/tag/v1.0.3
 [1.0.2]: https://github.com/Z2IRIM/DshLink/releases/tag/v1.0.2
 [1.0.1]: https://github.com/Z2IRIM/DshLink/releases/tag/v1.0.1
 [1.0.0]: https://github.com/Z2IRIM/DshLink/releases/tag/v1.0.0

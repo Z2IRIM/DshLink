@@ -7,7 +7,7 @@
 简体中文 | [English](README.en.md)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Release](https://img.shields.io/badge/release-v1.0.2-5b8cff.svg)](CHANGELOG.md)
+[![Release](https://img.shields.io/badge/release-v1.0.3-5b8cff.svg)](CHANGELOG.md)
 [![Website](https://img.shields.io/badge/website-中文%20%7C%20English-9b7cff.svg)](https://z2irim.github.io/DshLink/zh.html)
 
 DeepSeek Harness 的远程移动端访问插件。通过 TLS 为手机和其他浏览器提供完整的移动端 Web 客户端，支持独立用户、角色权限、实时会话、审批/提问转发，以及 **Cloudflare Tunnel + 蜜罐 + 5 分钟设备授权 + mTLS / WebCrypto 双模式**安全模型。
@@ -15,7 +15,7 @@ DeepSeek Harness 的远程移动端访问插件。通过 TLS 为手机和其他�
 - 项目主页（中文）：<https://z2irim.github.io/DshLink/zh.html>
 - Project page (English): <https://z2irim.github.io/DshLink/>
 - 仓库：<https://github.com/Z2IRIM/DshLink>
-- 当前版本：v1.0.2（[发布说明](CHANGELOG.md)）
+- 当前版本：v1.0.3（[发布说明](CHANGELOG.md)）
 
 - 局域网模式：私有 IPv4 + TLS + 用户登录；设置卡片提供“公网访问”开关，关闭时仅局域网可用，无需配置域名、DNS 或 Cloudflare。
 - 公网模式：打开开关后显示公网配置引导，按步骤配置域名、Cloudflare DNS、Tunnel 与证书；通过 Cloudflare Tunnel 出站打洞，无需公网 IP 或端口转发。
@@ -24,6 +24,7 @@ DeepSeek Harness 的远程移动端访问插件。通过 TLS 为手机和其他�
 - 模型查询：DS 只能通过只读工具 `lan_remote_honeypot_logs` 查询蜜罐摘要（`limit` 1–20，`onlyInjected` 可选），工具不返回原文或原文定位符；插件还会拦截 `read` / `read_image` / `grep` / `glob` / `pwsh` / `bash` / `web_fetch` / `web_search` 对隔离载荷文件或载荷接口的直接访问，并注入一段系统提示要求把日志值当数据。拦截是防误用的护栏，不是沙箱；需要硬隔离时，把日志分析放在仅含该工具的专用 agent 预设里，不要授予 shell、文件或网络工具。
 - PC 宽屏布局（移动端）：浏览器可用宽度达到 1000px 及以上时，会话列表固定为左侧栏，顶栏、消息流与输入区使用主区域全宽；消息流、输入区与待处理卡片宽度上限提升到 860px，抽屉遮罩与关闭按钮在宽屏下隐藏；窄屏与平板仍保持原有的居中单列 + 抽屉布局。
 - 可在设置卡片中直接管理用户、设备、域名/证书、Tunnel、蜜罐日志和手机端头像（含动态头像）。
+- 一键检查更新（设置卡片「关于」）：打开「关于」页会自动从 GitHub 仓库的 Releases、Git 标签和默认分支 `package.json` 中选出最新稳定版本，显示当前/最新版本与发布说明，并提供「检查更新」和「一键更新到 vX.Y.Z」。更新包下载后先校验包名、版本和 bundle 文件，再以内存备份逐文件原子替换插件运行文件，任一步失败自动回滚；更新不会改动 `$DSH_HOME` 下的用户数据、配置和证书，完成后重启 DSH 生效。
 - 模型切换（移动端）：输入框工具行的模型胶囊显示当前会话的 `modelSelection`（含当前推理强度）；点开“模型与推理”面板可选择提供方 / 模型 / 推理强度（模型与推理强度选项只显示名称，不展示徽标或说明文字），并提供与 DSH 相同的“启用智能体团队协作”开关（子代理团队模式，需会话已激活、仅操作员可切换）；模型提交到 DSH `sessionController.selectModel`，团队协作通过 `POST /m/api/sessions/:id/team` 调用 `agentTeams.setEnabled`，`agentTeam` 投影与桌面端双向同步。
 - 对话操作（移动端侧边栏）：每个会话的「⋯」按钮在其正下方弹出紧凑菜单，提供重命名（`sessionController.rename`）与归档 / 取消归档（`workspaceController.archiveSession / unarchiveSession`，运行中的会话会先确认停止）；已归档会话归入侧边栏「已归档」分组，桌面端的改名、归档变更也会实时同步到侧边栏（REST：`POST /m/api/sessions/:id/archive|unarchive|rename`）。
 - 运行状态器（移动端）：生成中只显示旋转指示（不再显示“运行中”文字，也没有独立停止按钮）；输入框为空且无附件时发送按钮变成停止按钮，输入内容后恢复为发送按钮，与 DSH 一致；若回复完成时用户已离开最新回复（上滚阅读），状态器变成绿色勾提醒，滚回底部或点击「最新」后自动消失。
@@ -34,6 +35,7 @@ DeepSeek Harness 的远程移动端访问插件。通过 TLS 为手机和其他�
 - 压缩包预览（移动端）：附件和工作区引用中的 ZIP（store/deflate）、TAR、TAR.GZ/TGZ 与单文件 GZ 通过 `GET /m/api/sessions/:id/archive`、`archive-entry`、`archive-page` 解析和按需解压（统一接受附件参数或 `path` 工作区引用）。列表显示格式、条目数、解压后大小、每个条目的路径/大小/时间以及目录、加密和不支持的压缩方式标记；点击文本、Markdown、HTML、图片、PDF、Office 条目可在同一弹层内继续预览（PDF/Office 同样按页渲染），顶部「返回」回到压缩包列表，也可单独下载条目或原压缩包。所有解压仅在内存中完成，不把压缩包内路径写入磁盘；限制源文件 50 MB、最多列出 2000 个条目、单条目 50 MB，拒绝路径穿越、加密条目和异常压缩包。7Z/RAR/TAR.BZ2/TAR.XZ/TAR.ZST 会显示暂不支持并保留下载入口。
 - 改动差异（移动端）：每个结束的轮次按 DSH `workspace/changes` 事件展示「已编辑 N 个文件」汇总卡（总计与逐文件 +新增/-删除，默认显示 4 个文件并可展开全部，单文件直接显示「已编辑 文件名」）；点击卡片或文件行打开全屏 unified diff，显示 hunk 头、旧/新行号与增删配色，支持新建/删除/未变化/二进制/过大/粗粒度差异提示、5000 行渲染上限与上一个/下一个文件切换。汇总和差异通过 `GET /m/api/sessions/:id/changes-summary`、`changes-diff` 代理 Host 的 `workspaceChanges` 服务，与 DSH 桌面端使用同一份改动数据。
 - 权限请求与审批同步（移动端）：只要任意 Remote 页面在线就保持 Gateway `$events` 审批桥，转发 `approval/request`（工具越权/沙箱升级）与 `user-questions/request`；桥接重连时会撤销旧卡片，再由 Host 重发仍处于挂起状态的请求，避免漏掉或残留审批。请求会广播给所有已登录 Remote 用户并显示在“等待审批/批准”卡片中，只读账户只可查看、按钮禁用，操作员可选择允许一次/拒绝/交给桌面；侧边栏会话条目会显示「待审批」或「待回答」标记。
+- 对话报错同步（移动端）：轮次以失败结束时，远程端会像 DSH 桌面端一样在对话中显示错误行（由 `turn/end` 的 `reason` 派生）：一般失败显示「本轮运行失败」以及错误消息和错误码，`AUTH`、配额、未登录等错误码使用与桌面端一致的中文说明；登录退出或进程中断显示「任务已停止」及对应说明。工具执行失败继续显示「失败 / 错误输出」。Host 还会把没有轮次位置的实时失败（`api-session/error`）经 `/m/api/events` 的 `session-error` 事件广播给正在查看该会话的 Remote 页面，在输入框状态行短暂提示。完成、达到输出上限与用户主动取消的轮次不产生错误行。
 
 ## 预览
 
@@ -114,7 +116,7 @@ DeepSeek Harness 的远程移动端访问插件。通过 TLS 为手机和其他�
 - **设备授权**：启动 5 分钟授权窗口，展示二维码和授权码，查看/撤销设备。
 - **蜜罐**：可自行开启或关闭蜜罐；开启时未授权访问看到诱饵登录页并记录事件摘要，关闭时直接返回 403。反制方式四选一：反制提示词（默认，统计窗口默认 24 小时、激活次数默认 10，提示词为空时仅普通失败；发送后行为默认“无（仅返回提示词）”，可选限流 IP 或屏蔽 IP，选中后按对应模块的完整设置（统计窗口、访问失败次数、kbps / 限制时长与限制时长）在提示词发送后生效，未发送提示词前不会限流或屏蔽）、限流 IP（默认每 1 小时内未授权登录失败超过 5 次后，将该 IP 的蜜罐响应流量限制为 64 kbps，持续 1 小时；限速期间仍继续记录尝试）、屏蔽访问 IP（默认每 1 小时内未授权登录失败达到 5 次后，将该 IP 屏蔽 3600 秒，期间该 IP 访问蜜罐入口及登录接口直接返回 HTTP 403；未达到触发次数前仍按普通失败处理）、无（只记录并返回通用登录失败）。限流/屏蔽的“限制时长”填写 9999 时为永久限制；黑名单持久化在 `$DSH_HOME/lan-remote/honeypot-blacklist.json`，插件重载后保留，可在设置卡片中手动解除。设置保存在 `deviceAccess` 的 `honeypotCountermeasure`、`honeypotPrompt`、`honeypotPromptAttempts`、`honeypotPromptWindowHours`、`honeypotPromptAfter`（`none` / `rateLimit` / `block`）、`honeypotRateLimit`、`honeypotBlock`（`maxAttempts`、`windowHours`、`durationSeconds`）字段；保存后立即生效并重置失败计数，已生效的限流/屏蔽记录会保留。事件日志不保存用户名、密码、UA 等原文；原文写入 `$DSH_HOME/lan-remote/honeypot-payloads.jsonl`（base64 编码），只有点击“查看原始载荷”才通过单条接口取回。
 - **远程用户**：添加、停用、删除用户和角色管理。角色支持“全局（管理员）”、操作员、只读；创建/编辑账号时可多选工作区、在分配时新建工作区，并设置每日 Token 限额（单位 100M）和模型权限。设置页还可查看今日用量；管理员角色可用远程登录 cookie 访问管理接口。
-- **外观**：可设置 DS 回复显示名称（配置字段 `assistantName`，默认 `DeepSeek`，最多 24 个字符，支持 Emoji；保存后实时同步到远程端对话页的助手回复名称、加载提示和输入框提示，输入框按 Enter 保存、Esc 取消未保存修改），并提供头像预设 A–J（A–G 为静态图片，H–J 为动态 GIF，默认使用 H）、自定义静态图片/GIF 上传和对话页头像大小。动态头像在头像选取区带「动态」角标；切换到动态头像后，远程端欢迎页的大号软件 LOGO、登录页和对话页助手头像都会播放 GIF 动画，已打开的远程端页面通过 `ui` 事件实时同步头像与尺寸，无需刷新。自定义 GIF 上传保留动画（不超过 2 MB），静态图片仍居中裁剪为 256×256。点击欢迎页 LOGO 或对话页助手头像会左右摇动，并在支持 Vibration API 的手机浏览器上触发短震动；每次点击还会从该头像向上方随机角度抛出一个随机 Emoji，初速度在 0.7–1.4 倍范围内随机（同时影响射程与抛物线高度），沿抛物线运动，2 秒后消失。长按头像约 1 秒后会进入与普通点击不同的持续左右横移震动，松手即停止且不会额外触发普通点击；长按开始后约每 0.23 秒发射一个 Emoji，并随着按住时间加长逐步提高头像横移震动速度、发射力度与频率，同时减弱抛物线，最终变为向上随机方向发射且不坠落；长按触发前移动超过 12px 或开始滚动会取消长按。
+- **外观**：可设置 DS 回复显示名称（配置字段 `assistantName`，默认 `DeepSeek`，最多 24 个字符，支持 Emoji；保存后实时同步到远程端对话页的助手回复名称、加载提示和输入框提示，输入框按 Enter 保存、Esc 取消未保存修改），并提供头像预设 A–J（A–G 为静态图片，H–J 为动态 GIF，默认使用 H）、自定义静态图片/GIF 上传和对话页头像大小。动态头像在头像选取区带「动态」角标；切换到动态头像后，远程端欢迎页的大号软件 LOGO、登录页和对话页助手头像都会播放 GIF 动画，已打开的远程端页面通过 `ui` 事件实时同步头像与尺寸，无需刷新。自定义 GIF 上传保留动画（不超过 2 MB），导入时会居中裁剪为 1:1 方形；静态图片仍居中裁剪为 256×256。点击欢迎页 LOGO 或对话页助手头像会左右摇动，并在支持 Vibration API 的手机浏览器上触发短震动；每次点击还会从该头像向上方随机角度抛出一个随机 Emoji，初速度在 0.7–1.4 倍范围内随机（同时影响射程与抛物线高度），沿抛物线运动，2 秒后消失。长按头像约 1 秒后会进入与普通点击不同的持续左右横移震动，松手即停止且不会额外触发普通点击；长按开始后约每 0.23 秒发射一个 Emoji，并随着按住时间加长逐步提高头像横移震动速度、发射力度与频率，同时减弱抛物线，最终变为向上随机方向发射且不坠落；长按触发前移动超过 12px 或开始滚动会取消长按。
 
 ## 开发与测试
 

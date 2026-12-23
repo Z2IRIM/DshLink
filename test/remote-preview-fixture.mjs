@@ -619,6 +619,10 @@ export async function startRemotePreviewFixture({
     if (method === 'GET' && (pathname === '/m/avatar' || pathname === '/m/avatar.jpg')) {
       return serveFile(res, 'avatars/h.gif', 'image/gif')
     }
+    if (method === 'GET' && (pathname === '/m/icon' || pathname === '/m/favicon.ico')) {
+      // Preview fixture only: the real plugin serves the static first frame.
+      return serveFile(res, 'avatars/h.gif', 'image/gif')
+    }
     if (method === 'GET' && pathname.startsWith('/m/avatars/')) {
       const name = path.basename(pathname.slice('/m/avatars/'.length))
       if (!/^[a-z]\.(?:jpg|gif)$/i.test(name)) return sendText(res, 404, 'not found')

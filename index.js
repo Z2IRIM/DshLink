@@ -35,6 +35,7 @@ import { promisify } from 'node:util'
 import { fileURLToPath } from 'node:url'
 import { createDeviceAuth } from './device-auth.js'
 import { createCloudflareTunnelManager } from './tunnel.js'
+import { createPluginUpdater } from './updater.js'
 import {
   ARCHIVE_MAX_ENTRIES,
   ARCHIVE_MAX_ENTRY_BYTES,
@@ -53,6 +54,7 @@ import {
   tokenMatches,
   WORKSPACE_ROLES,
 } from './isolation.js'
+import { cropGifToSquare, gifFirstFrameToPng, imageSize } from './avatar-icon.js'
 
 export const name = 'lan-remote'
 export const inject = ['webServer', 'connection', 'sessionController', 'typertGateway', 'fileUploads', 'agents', 'sessions', 'sessionPersistence', 'tools', 'systemPrompt']
@@ -90,6 +92,19 @@ const AVATAR_CUSTOM = 'custom'
 const DEFAULT_AVATAR = 'h'
 const AVATAR_SIZES = [24, 32, 40, 48]
 const DEFAULT_AVATAR_SIZE = 24
+// Page icons (favicon / touch icon / manifest icon) use a still image derived
+// from the configured avatar; GIF avatars are reduced to their first frame.
+const AVATAR_ICON_PATHS = new Set([
+  '/m/icon',
+  '/m/favicon.ico',
+  '/m/apple-touch-icon.png',
+  '/m/apple-touch-icon-precomposed.png',
+  '/favicon.ico',
+  '/apple-touch-icon.png',
+  '/apple-touch-icon-precomposed.png',
+])
+const AVATAR_MANIFEST_PATHS = new Set(['/m/manifest.webmanifest', '/manifest.webmanifest'])
+const ROOT_FAVICON_ALIASES = new Set(['/favicon.ico', '/apple-touch-icon.png', '/apple-touch-icon-precomposed.png'])
 const MAX_AVATAR_BYTES = 2 * 1024 * 1024
 const DEFAULT_ASSISTANT_NAME = 'DeepSeek'
 const MAX_ASSISTANT_NAME_LENGTH = 24
@@ -1064,6 +1079,15 @@ export async function apply(ctx, config = {}) {
     throw new Error(`lan-remote: read config ${configPath}: ${error?.message ?? error}`)
   }
   const cfg = validateConfig(rawConfig)
+
+  const updateBaseOptions = {
+    rootDir: process.env.DSHLINK_UPDATE_ROOT || path.dirname(fileURLToPath(import.meta.url)),
+  }
+  if (process.env.DSHLINK_UPDATE_REPO) updateBaseOptions.repository = process.env.DSHLINK_UPDATE_REPO
+  if (process.env.DSHLINK_UPDATE_API_BASE) updateBaseOptions.apiBaseUrl = process.env.DSHLINK_UPDATE_API_BASE
+  if (process.env.DSHLINK_UPDATE_RAW_BASE) updateBaseOptions.rawBaseUrl = process.env.DSHLINK_UPDATE_RAW_BASE
+  if (process.env.DSHLINK_UPDATE_DOWNLOAD_BASE) updateBaseOptions.downloadBaseUrl = process.env.DSHLINK_UPDATE_DOWNLOAD_BASE
+  const pluginUpdater = createPluginUpdater(updateBaseOptions)
 
   const isolation = cfg.isolation
   const isGatewayMode = isolation.mode === 'gateway'
@@ -2341,6 +2365,8 @@ export async function apply(ctx, config = {}) {
 
   // ── SSE + gateway waterfall bridge ───────────────────────────────────────
   const sseClients = new Set() // { res, role, userId }
+  const sseResponses = new Set() // every open SSE response (global + per-session)
+  const sseStops = new Set() // ping-timer + listener cleanup for each SSE response
   const pending = new Map() // eventId -> { event, sessionId, request }
   let bridgePeer
   let bridgeAbort
@@ -2351,7 +2377,14 @@ export async function apply(ctx, config = {}) {
   function hasActiveClient() {
     return sseClients.size > 0
   }
+  function isSseWritable(res) {
+    return Boolean(res) && res.writableEnded !== true && res.destroyed !== true && res.writable !== false
+  }
   function writeLine(res, line) {
+    // Writing after end/destroy makes Node emit 'error' asynchronously on the
+    // response (a try/catch here cannot see it). Skip those writes outright;
+    // the response error listener installed in `wrapped` is the second guard.
+    if (!isSseWritable(res)) return
     try { res.write(line) } catch {}
   }
   function broadcast(event, data) {
@@ -2367,10 +2400,37 @@ export async function apply(ctx, config = {}) {
     broadcast('ui', uiSettingsView())
   }
   function startSse(res) {
-    res.writeHead(200, SSE_HEADERS)
-    res.write('retry: 3000\n\n')
-    const ping = setInterval(() => writeLine(res, ': ping\n\n'), 15000)
-    return () => clearInterval(ping)
+    let ping
+    let stopped = false
+    const stop = () => {
+      if (stopped) return
+      stopped = true
+      if (ping) clearInterval(ping)
+      sseStops.delete(stop)
+      sseResponses.delete(res)
+    }
+    // A compression-wrapped ServerResponse reports write-after-end errors on
+    // the response object itself; an unhandled 'error' event kills the whole
+    // DSH host. Stop the ping timer on error/finish/close instead of relying
+    // on `close` alone so an ended response never keeps a timer alive.
+    res.on('error', stop)
+    res.once('finish', stop)
+    res.once('close', stop)
+    ping = setInterval(() => {
+      if (!isSseWritable(res)) { stop(); return }
+      writeLine(res, ': ping\n\n')
+    }, 15000)
+    ping.unref?.()
+    sseStops.add(stop)
+    sseResponses.add(res)
+    try {
+      res.writeHead(200, SSE_HEADERS)
+      writeLine(res, 'retry: 3000\n\n')
+    } catch (error) {
+      stop()
+      throw error
+    }
+    return stop
   }
 
   function scheduleSessionsBroadcast() {
@@ -2776,6 +2836,26 @@ export async function apply(ctx, config = {}) {
     })
   })
 
+  // Live agent failures without a turn position (for example a failed prompt
+  // or background activation) are not part of the durable conversation log.
+  // Relay them to Remote pages so an open conversation can surface the same
+  // message the desktop receives through `api-session/error`.
+  ctx.on('api-session/error', (sessionId, message) => {
+    if (typeof sessionId !== 'string' || sessionId === '') return
+    const text = typeof message === 'string' ? message : String(message ?? '')
+    if (text === '') return
+    const publish = () => broadcast('session-error', {
+      sessionId,
+      message: text,
+      time: Date.now(),
+    })
+    if (isRuntimeMode) {
+      void runtimeSessionAllowed(sessionId).then((allowed) => { if (allowed) publish() }).catch(() => {})
+    } else {
+      publish()
+    }
+  })
+
   function ensureBridge() {
     if (bridgeRunning || !hasActiveClient()) return
     bridgeRunning = true
@@ -2911,6 +2991,78 @@ export async function apply(ctx, config = {}) {
     res.end(method === 'HEAD' ? undefined : body)
   }
 
+  // ── avatar-derived page icon ──────────────────────────────────────────────
+  // The animated avatar itself keeps being served by /m/avatar. Page icons use
+  // a still rendering: GIF avatars contribute their first frame as PNG so the
+  // favicon, touch icon and manifest icon stay static and synchronized with
+  // the avatar configuration.
+  let cachedAvatarIcon = null
+  function avatarStateKey() {
+    if (currentAvatar === AVATAR_CUSTOM) return `custom:${customAvatar?.version ?? 'none'}`
+    const id = Object.hasOwn(AVATAR_PRESET_FILES, currentAvatar) ? currentAvatar : DEFAULT_AVATAR
+    return `preset:${id}`
+  }
+  function avatarVersionTag() {
+    if (currentAvatar === AVATAR_CUSTOM) return customAvatar?.version ?? ''
+    return Object.hasOwn(AVATAR_PRESET_FILES, currentAvatar) ? currentAvatar : DEFAULT_AVATAR
+  }
+  async function readAvatarIcon() {
+    const key = avatarStateKey()
+    if (cachedAvatarIcon !== null && cachedAvatarIcon.key === key) return cachedAvatarIcon
+    const { body, mime } = await readAvatarAsset()
+    let icon
+    if (mime === 'image/gif') {
+      try {
+        const png = gifFirstFrameToPng(body)
+        icon = { key, body: png, mime: 'image/png', size: imageSize(png, 'image/png') }
+      } catch (error) {
+        ctx.logger.warn(`lan-remote: extract GIF avatar first frame: ${error?.message ?? error}`)
+        icon = { key, body, mime, size: imageSize(body, mime) }
+      }
+    } else {
+      icon = { key, body, mime, size: imageSize(body, mime) }
+    }
+    if (avatarStateKey() === key) cachedAvatarIcon = icon
+    return icon
+  }
+  async function serveAvatarIcon(res, method = 'GET') {
+    const { body, mime } = await readAvatarIcon()
+    res.writeHead(200, {
+      'content-type': mime,
+      'content-length': body.byteLength,
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
+      'referrer-policy': 'no-referrer',
+    })
+    res.end(method === 'HEAD' ? undefined : body)
+  }
+  async function serveManifest(res, method = 'GET') {
+    const icon = await readAvatarIcon()
+    const tag = avatarVersionTag()
+    const src = tag === '' ? '/m/icon' : `/m/icon?v=${encodeURIComponent(tag)}`
+    const width = Number.isInteger(icon.size?.width) && icon.size.width > 0 ? icon.size.width : 256
+    const height = Number.isInteger(icon.size?.height) && icon.size.height > 0 ? icon.size.height : 256
+    const body = Buffer.from(JSON.stringify({
+      name: 'DshLink',
+      short_name: 'DshLink',
+      description: '通过 DshLink 登录并控制 DeepSeek Harness 会话',
+      start_url: '/',
+      scope: '/',
+      display: 'standalone',
+      background_color: '#0b0d11',
+      theme_color: '#0b0d11',
+      icons: [{ src, sizes: `${width}x${height}`, type: icon.mime, purpose: 'any' }],
+    }, null, 2) + '\n', 'utf8')
+    res.writeHead(200, {
+      'content-type': 'application/manifest+json; charset=utf-8',
+      'content-length': body.byteLength,
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
+      'referrer-policy': 'no-referrer',
+    })
+    res.end(method === 'HEAD' ? undefined : body)
+  }
+
   async function serveGuide(res, method = 'GET') {
     const body = await fsp.readFile(new URL('./web/guide.html', import.meta.url))
     res.writeHead(200, {
@@ -2937,6 +3089,9 @@ export async function apply(ctx, config = {}) {
   }
 
   async function handleAuthHost(req, res, url, method) {
+    if ((method === 'GET' || method === 'HEAD') && AVATAR_ICON_PATHS.has(url.pathname)) {
+      return serveAvatarIcon(res, method)
+    }
     if (!deviceAuth || !deviceAuth.isActive()) return sendText(res, 403, 'authorization is not active')
     if (url.pathname === '/api/enroll') {
       if (method !== 'POST') return sendText(res, 405, 'method not allowed')
@@ -3631,6 +3786,8 @@ export async function apply(ctx, config = {}) {
     if ((url.pathname === '/m/avatar' || url.pathname === '/m/avatar.jpg')
       && (method === 'GET' || method === 'HEAD')) return serveAvatar(res, method)
     if (method === 'GET' || method === 'HEAD') {
+      if (AVATAR_ICON_PATHS.has(url.pathname)) return serveAvatarIcon(res, method)
+      if (AVATAR_MANIFEST_PATHS.has(url.pathname)) return serveManifest(res, method)
       if (url.pathname === '/' || url.pathname === '/m' || url.pathname === '/m/') return serveStatic(res, 'index.html')
       if (method === 'GET' && url.pathname.startsWith('/m/')) {
         const rel = url.pathname.slice(3)
@@ -4022,6 +4179,7 @@ Write-Output 'ok'`
     const pathname = url.pathname
     if (pathname === '/m/admin/api/overview' && method === 'GET') {
       return sendJson(res, 200, {
+        version: await pluginUpdater.currentVersion().catch(() => null),
         origin: publicOrigin,
         guideUrl: new URL('/m/guide', ctx.webServer.getOrigin()).href,
         mobileUrl,
@@ -4081,11 +4239,23 @@ Write-Output 'ok'`
         return res.end(body)
       }
       if (method === 'POST') {
-        const body = await readBody(req, MAX_AVATAR_BYTES)
+        let body = await readBody(req, MAX_AVATAR_BYTES)
         if (body.length === 0) return sendJson(res, 400, { error: 'empty avatar upload' })
-        const mime = sniffAvatarMime(body)
+        let mime = sniffAvatarMime(body)
         if (mime === null) {
           return sendJson(res, 415, { error: 'avatar must be a PNG, JPEG, WebP or GIF image' })
+        }
+        if (mime === 'image/gif') {
+          try {
+            body = cropGifToSquare(body)
+          } catch (error) {
+            ctx.logger.warn(`lan-remote: crop GIF avatar: ${error?.message ?? error}`)
+            return sendJson(res, 400, { error: '无法处理该 GIF 图片' })
+          }
+          if (body.byteLength > MAX_AVATAR_BYTES) {
+            return sendJson(res, 413, { error: 'cropped GIF avatar is too large' })
+          }
+          mime = 'image/gif'
         }
         const version = Date.now().toString(36)
         await writeAtomic(customAvatarFile, body)
@@ -4111,6 +4281,40 @@ Write-Output 'ok'`
         return sendJson(res, 200, { settings })
       }
       return sendJson(res, 405, { error: 'method not allowed' })
+    }
+    if (pathname === '/m/admin/api/update/check') {
+      if (method !== 'GET') return sendJson(res, 405, { error: 'method not allowed' })
+      try {
+        const result = await pluginUpdater.check({ force: url.searchParams.get('force') === '1' })
+        return sendJson(res, 200, result)
+      } catch (error) {
+        return sendJson(res, Number(error?.status) || 502, { error: String(error?.message ?? error) })
+      }
+    }
+    if (pathname === '/m/admin/api/update/apply') {
+      if (method !== 'POST') return sendJson(res, 405, { error: 'method not allowed' })
+      if (!isJsonRequest(req)) return sendJson(res, 415, { error: 'application/json required' })
+      try {
+        const body = await readJson(req)
+        const result = await pluginUpdater.apply({
+          expectedVersion: typeof body?.version === 'string' ? body.version : undefined,
+        })
+        audit('plugin-update-applied', {
+          fromVersion: result.fromVersion,
+          toVersion: result.toVersion,
+          source: result.source,
+          updatedFiles: result.updatedFiles ?? 0,
+          updated: result.updated,
+          restartRequired: result.restartRequired,
+        })
+        if (result.updated) {
+          ctx.logger.info(`lan-remote: plugin updated ${result.fromVersion} -> ${result.toVersion}; restart required`)
+        }
+        return sendJson(res, 200, result)
+      } catch (error) {
+        audit('plugin-update-failed', { code: error?.code ?? 'unknown', message: String(error?.message ?? error).slice(0, 500) })
+        return sendJson(res, Number(error?.status) || 500, { error: String(error?.message ?? error), code: error?.code ?? null })
+      }
     }
     if (pathname === '/m/admin/api/settings') {
       if (method === 'GET') return sendJson(res, 200, { settings: externalSettingsView() })
@@ -4618,11 +4822,13 @@ Write-Output 'ok'`
     const stopPing = startSse(res)
     const client = { res, role: user.role, userId: user.id }
     sseClients.add(client)
-    res.on('close', () => {
+    const onDone = () => {
       stopPing()
       sseClients.delete(client)
       if (!hasActiveClient()) closeBridge()
-    })
+    }
+    res.on('close', onDone)
+    res.on('finish', onDone)
     listSessions().then((sessions) => writeLine(res, `event: sessions\ndata: ${JSON.stringify({ sessions })}\n\n`), () => {})
     if (workspaceState) writeLine(res, `event: workspaces\ndata: ${JSON.stringify(workspaceSnapshot())}\n\n`)
     ensureWorkspaceWatch()
@@ -4769,7 +4975,12 @@ Write-Output 'ok'`
   async function sessionStream(req, res, sessionId) {
     const stopPing = startSse(res)
     const ac = new AbortController()
-    res.on('close', () => { if (!res.writableEnded) ac.abort() })
+    // Also stop the follow stream when the response is ended by teardown or an
+    // upstream wrapper; checking `writableEnded` here skipped that abort and
+    // left the loop running (and its ping timer alive) after the response ended.
+    const abort = () => { if (!ac.signal.aborted) ac.abort() }
+    res.on('close', abort)
+    res.on('finish', abort)
     const send = (event, data) => writeLine(res, `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
     try {
       for await (const frame of ctx.sessionController.follow({
@@ -6256,6 +6467,10 @@ Write-Output 'ok'`
 
     if ((pathname === '/m/avatar' || pathname === '/m/avatar.jpg')
       && (method === 'GET' || method === 'HEAD')) return serveAvatar(res, method)
+    if (method === 'GET' || method === 'HEAD') {
+      if (AVATAR_ICON_PATHS.has(pathname)) return serveAvatarIcon(res, method)
+      if (AVATAR_MANIFEST_PATHS.has(pathname)) return serveManifest(res, method)
+    }
 
     // Public static shell (no session data).
     if (pathname === '/m' || pathname === '/m/') {
@@ -6306,6 +6521,13 @@ Write-Output 'ok'`
   }
 
   async function wrapped(req, res) {
+    // Late HTTP write failures surface as a response 'error' event rather than
+    // a throw from res.write (notably ERR_STREAM_WRITE_AFTER_END through the
+    // compression wrapper). Without a listener Node treats it as an uncaught
+    // exception and terminates the DSH host.
+    res.on('error', (error) => {
+      ctx.logger.warn(`lan-remote: response error on ${req.method} ${req.url}: ${error?.message ?? error}`)
+    })
     try {
       await handle(req, res)
     } catch (error) {
@@ -6430,6 +6652,9 @@ Write-Output 'ok'`
         // The clean entry URL (https://host/) serves the mobile SPA without
         // redirecting; the SPA keeps using its /m/ asset and API paths.
         upstreamPath = `/m/${url.search}`
+      } else if (ROOT_FAVICON_ALIASES.has(url.pathname)) {
+        // Browsers may request these root-level icon paths on their own.
+        upstreamPath = '/m/icon'
       } else if (url.pathname === '/m' || url.pathname.startsWith('/m/')) {
         upstreamPath = req.url ?? '/'
       } else {
@@ -6570,9 +6795,20 @@ Write-Output 'ok'`
       if (workspaceBroadcastTimer) { clearTimeout(workspaceBroadcastTimer); workspaceBroadcastTimer = undefined }
       if (workspaceWatchAbort) { workspaceWatchAbort.abort(); workspaceWatchAbort = null }
       if (projectionWatchAbort) { projectionWatchAbort.abort(); projectionWatchAbort = null }
-      for (const client of [...sseClients]) {
-        try { client.res.end() } catch {}
+      // Stop every SSE ping timer before ending responses: a timer left alive
+      // past teardown writes after end and used to crash the DSH host.
+      const openSse = [...sseResponses]
+      for (const stop of [...sseStops]) {
+        try { stop() } catch {}
       }
+      for (const res of openSse) {
+        try { if (isSseWritable(res)) res.end() } catch {}
+      }
+      for (const client of [...sseClients]) {
+        try { if (isSseWritable(client.res)) client.res.end() } catch {}
+      }
+      sseResponses.clear()
+      sseStops.clear()
       sseClients.clear()
       pending.clear()
       try { await tunnelManager.dispose() } catch (error) {
