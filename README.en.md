@@ -5,7 +5,7 @@
 # DshLink
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Release](https://img.shields.io/badge/release-v1.0.4-5b8cff.svg)](CHANGELOG.md)
+[![Release](https://img.shields.io/badge/release-v1.0.5-5b8cff.svg)](CHANGELOG.md)
 [![Website](https://img.shields.io/badge/website-English%20%7C%20中文-9b7cff.svg)](https://z2irim.github.io/DshLink/)
 
 English | [简体中文](README.md)
@@ -15,7 +15,7 @@ DshLink is a remote mobile-access plugin for DeepSeek Harness. It serves the com
 - Project page (English): <https://z2irim.github.io/DshLink/>
 - Project page (Chinese): <https://z2irim.github.io/DshLink/zh.html>
 - Repository: <https://github.com/Z2IRIM/DshLink>
-- Current version: v1.0.4 ([changelog](CHANGELOG.md))
+- Current version: v1.0.5 ([changelog](CHANGELOG.md))
 
 ## Highlights
 

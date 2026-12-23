@@ -2,7 +2,7 @@
 
 All notable changes to DshLink are documented in this file.
 
-## [Unreleased]
+## [1.0.5] — 2026-12-23
 
 ### Added
 
@@ -68,6 +68,7 @@ First public release. DshLink is released under the MIT License by Z2IRIM and De
 
 - Chinese README, Cloudflare / Tunnel / WAF guide, workspace isolation guide, and a bilingual static landing page in `docs/`.
 
+[1.0.5]: https://github.com/Z2IRIM/DshLink/releases/tag/v1.0.5
 [1.0.4]: https://github.com/Z2IRIM/DshLink/releases/tag/v1.0.4
 [1.0.3]: https://github.com/Z2IRIM/DshLink/releases/tag/v1.0.3
 [1.0.2]: https://github.com/Z2IRIM/DshLink/releases/tag/v1.0.2
