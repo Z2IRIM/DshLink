@@ -19,7 +19,7 @@ English | [简体中文](README.md)
 ## Highlights
 
 - **Complete mobile client**: sessions, live replies, approvals and questions, Goal / Plan, model selection and change diffs stay in sync with DSH Desktop.
-- **File previews**: text, Markdown, HTML, images and GIFs (with loading progress), video, PDF, Office files and archives — from attachments, workspace links or inside archives.
+- **File previews**: text, Markdown, HTML, images, GIFs, video, PDF, Office files and archives — from attachments, workspace links or inside archives.
 - **Secure access**: TLS transport, independent users and roles, five-minute device authorization with mTLS or WebCrypto, and an optional honeypot entry.
 - **Two network modes**: direct LAN access, or public access through an outbound Cloudflare Tunnel — no public IP or port forwarding required.
 - **One settings card**: manage access, certificates, devices, users and appearance in one place, with QR pairing and one-click updates.
