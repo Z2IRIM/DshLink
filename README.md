@@ -7,7 +7,7 @@
 简体中文 | [English](README.en.md)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Release](https://img.shields.io/badge/release-v1.0.3-5b8cff.svg)](CHANGELOG.md)
+[![Release](https://img.shields.io/badge/release-v1.0.4-5b8cff.svg)](CHANGELOG.md)
 [![Website](https://img.shields.io/badge/website-中文%20%7C%20English-9b7cff.svg)](https://z2irim.github.io/DshLink/zh.html)
 
 DeepSeek Harness 的远程移动端访问插件。通过 TLS 为手机和其他浏览器提供完整的移动端 Web 客户端，支持独立用户、角色权限、实时会话、审批/提问转发，以及 **Cloudflare Tunnel + 蜜罐 + 5 分钟设备授权 + mTLS / WebCrypto 双模式**安全模型。
@@ -15,7 +15,7 @@ DeepSeek Harness 的远程移动端访问插件。通过 TLS 为手机和其他�
 - 项目主页（中文）：<https://z2irim.github.io/DshLink/zh.html>
 - Project page (English): <https://z2irim.github.io/DshLink/>
 - 仓库：<https://github.com/Z2IRIM/DshLink>
-- 当前版本：v1.0.3（[发布说明](CHANGELOG.md)）
+- 当前版本：v1.0.4（[发布说明](CHANGELOG.md)）
 
 - 局域网模式：私有 IPv4 + TLS + 用户登录；设置卡片提供“公网访问”开关，关闭时仅局域网可用，无需配置域名、DNS 或 Cloudflare。
 - 公网模式：打开开关后显示公网配置引导，按步骤配置域名、Cloudflare DNS、Tunnel 与证书；通过 Cloudflare Tunnel 出站打洞，无需公网 IP 或端口转发。
