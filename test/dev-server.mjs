@@ -342,7 +342,7 @@ const ctx = {
             { type: 'event', event: { type: 'assistant/message', seq: 2, time: t - 58000, data: { message: { content: [{ type: 'reasoning', text: '先检查构建脚本，然后运行 npm run build。' }, { type: 'text', text: '我先看一下项目结构，然后运行构建。' }] } } } },
             { type: 'event', event: { type: 'tool/call', seq: 3, time: t - 57000, data: { callId: 'call-1', name: 'bash', arguments: JSON.stringify({ command: 'npm run build' }) } } },
             { type: 'event', event: { type: 'tool/result', seq: 4, time: t - 55000, data: { message: { toolCallId: 'call-1', content: [{ type: 'text', text: 'vite v7.0.4 building for production...\n✓ 47 modules transformed.\n✓ built in 1.8s' }] } } } },
-            { type: 'event', event: { type: 'assistant/message', seq: 5, time: t - 54000, data: { message: { content: [{ type: 'text', text: '构建通过。\n\n- 47 个模块完成转换\n- 产物位于 `dist/`\n\n```bash\nnpm run preview\n```\n\n可以在手机上继续检查页面。' }] } } } },
+            { type: 'event', event: { type: 'assistant/message', seq: 5, time: t - 54000, data: { message: { content: [{ type: 'text', text: '构建通过。\n\n- 47 个模块完成转换\n- 产物位于 `dist/`\n\n```bash\nnpm run preview\n```\n\n可以在手机上继续检查页面。\n\n媒体示例：[GIF 动图](test/fixtures/gif-non-square.gif)、[视频](test/fixtures/media-sample.mp4)。' }] } } } },
           ],
           projections: { values: { ...s1ProjectionValues } },
         }

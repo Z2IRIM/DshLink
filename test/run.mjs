@@ -23,6 +23,7 @@ const files = [
   'avatar-icon.mjs',
   'avatar.mjs',
   'file-reference.mjs',
+  'media-preview.mjs',
   'archive-preview.mjs',
   'isolation-gateway.mjs',
   'isolation-runtime.mjs',

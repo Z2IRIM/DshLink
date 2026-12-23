@@ -966,6 +966,15 @@ html.image-preview-open, html.image-preview-open body { overflow: hidden; }
   border: 1px solid var(--border-l2); border-radius: 10px; box-shadow: none; background: var(--bg-base);
 }
 .file-preview-frame-loading > * { width: min(100%, 340px); margin-left: auto; margin-right: auto; }
+.file-preview-video-wrap {
+  position: relative; display: flex; align-items: center; justify-content: center;
+  width: 100%; min-height: calc(100dvh - 94px);
+}
+.file-preview-video {
+  display: block; width: 100%; max-width: 100%; max-height: calc(100dvh - 94px);
+  border: 1px solid var(--border-l2); border-radius: 10px; background: #000;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, .18); object-fit: contain;
+}
 .file-preview-markdown { padding: 2px; }
 .document-viewer { display: flex; flex-direction: column; gap: 14px; }
 .document-page { margin: 0; }
@@ -1162,6 +1171,27 @@ html.image-preview-open, html.image-preview-open body { overflow: hidden; }
   cursor: pointer; touch-action: manipulation;
 }
 .image-preview-close svg { width: 20px; height: 20px; display: block; pointer-events: none; }
+.image-preview-badge {
+  position: fixed; top: calc(env(safe-area-inset-top) + 20px); left: calc(env(safe-area-inset-left) + 14px);
+  z-index: 2; padding: 4px 9px; border: 1px solid rgba(255, 255, 255, .24); border-radius: 999px;
+  background: rgba(24, 24, 27, .78); color: #fff; font-size: 11px; font-weight: 700; letter-spacing: .08em;
+  line-height: 1.2; pointer-events: none;
+}
+.image-preview-badge[hidden] { display: none; }
+.image-preview-loading {
+  width: min(100%, 360px); padding: 16px 16px 14px; border: 1px solid rgba(255, 255, 255, .16);
+  border-radius: 16px; background: rgba(24, 24, 27, .82); color: #fff;
+  box-shadow: 0 14px 44px rgba(0, 0, 0, .42), inset 0 1px 0 rgba(255, 255, 255, .08);
+}
+.image-preview-loading[hidden] { display: none; }
+.image-preview-loading .file-preview-loading-label { color: #f2f4f8; }
+.image-preview-loading .file-preview-loading-percent { color: #c7ccd8; }
+.image-preview-loading .file-preview-loading-spinner { border-color: rgba(255, 255, 255, .24); border-top-color: #fff; }
+.image-preview-loading .file-preview-progress { background: rgba(255, 255, 255, .18); }
+.image-preview-loading.indeterminate .file-preview-progress-fill {
+  width: 34%; min-width: 34%; transition: none; opacity: .85;
+  animation: file-preview-progress-slide 1.15s ease-in-out infinite;
+}
 .image-preview-status { color: #d9dde5; font-size: 13px; text-align: center; }
 .text-select-layer { position: fixed; inset: 0; z-index: 94; pointer-events: none; }
 .text-select-marks { position: absolute; inset: 0; }

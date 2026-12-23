@@ -8,7 +8,7 @@
 <link rel="manifest" id="manifestLink" href="/m/manifest.webmanifest" />
 <link rel="icon" id="favicon" href="/m/icon" />
 <link rel="apple-touch-icon" id="touchIcon" href="/m/icon" />
-<link rel="stylesheet" href="/m/app.css?v=20261222aq" />
+<link rel="stylesheet" href="/m/app.css?v=20261222as" />
 <title>DshLink</title>
 </head>
 <body>
@@ -262,7 +262,18 @@
   <button type="button" class="image-preview-close" id="imagePreviewClose" aria-label="关闭图片预览">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
   </button>
-  <img id="imagePreviewImg" alt="" draggable="false" />
+  <span class="image-preview-badge" id="imagePreviewBadge" hidden>GIF</span>
+  <div class="image-preview-loading" id="imagePreviewLoading" role="status" aria-live="polite" hidden>
+    <div class="file-preview-loading-head">
+      <span class="file-preview-loading-spinner" aria-hidden="true"></span>
+      <span class="file-preview-loading-label" id="imagePreviewLoadingLabel">正在加载图片…</span>
+      <span class="file-preview-loading-percent" id="imagePreviewLoadingPercent"></span>
+    </div>
+    <div class="file-preview-progress" id="imagePreviewProgress" role="progressbar" aria-label="图片加载进度" aria-valuemin="0" aria-valuemax="100">
+      <span class="file-preview-progress-fill" id="imagePreviewProgressFill"></span>
+    </div>
+  </div>
+  <img id="imagePreviewImg" alt="" draggable="false" hidden />
   <div class="image-preview-status" id="imagePreviewStatus" hidden>图片加载失败</div>
 </div>
 
@@ -278,6 +289,6 @@
   </button>
 </div>
 
-<script src="/m/app.js?v=20261222aq"></script>
+<script src="/m/app.js?v=20261222as"></script>
 </body>
 </html>

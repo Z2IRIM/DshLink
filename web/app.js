@@ -141,7 +141,13 @@
   const imagePreview = $('#imagePreview')
   const imagePreviewImg = $('#imagePreviewImg')
   const imagePreviewClose = $('#imagePreviewClose')
+  const imagePreviewBadge = $('#imagePreviewBadge')
   const imagePreviewStatus = $('#imagePreviewStatus')
+  const imagePreviewLoading = $('#imagePreviewLoading')
+  const imagePreviewLoadingLabel = $('#imagePreviewLoadingLabel')
+  const imagePreviewLoadingPercent = $('#imagePreviewLoadingPercent')
+  const imagePreviewProgress = $('#imagePreviewProgress')
+  const imagePreviewProgressFill = $('#imagePreviewProgressFill')
   const textSelectBar = $('#textSelectBar')
   const textSelectLayer = $('#textSelectLayer')
   const filePreview = $('#filePreview')
@@ -265,6 +271,9 @@
   let diffModalRequestId = 0
   let imagePreviewCloseTimer = 0
   let imagePreviewCloseToken = 0
+  let imagePreviewLoadToken = 0
+  let imagePreviewAbort = null
+  let imagePreviewBlobUrl = null
   const imageDrag = {
     suppressClickUntil: 0,
   }
@@ -1834,6 +1843,7 @@
   }
 
   const IMAGE_FILE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif', 'svg', 'bmp', 'ico', 'avif'])
+  const VIDEO_FILE_EXTENSIONS = new Set(['mp4', 'm4v', 'webm', 'mov', 'ogv', 'ogg', '3gp'])
   const OFFICE_FILE_EXTENSIONS = new Set(['doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx'])
   const TEXT_FILE_EXTENSIONS = new Set([
     'js', 'mjs', 'cjs', 'jsx', 'ts', 'tsx', 'json', 'css', 'scss', 'less', 'txt', 'log', 'yaml', 'yml',
@@ -1853,6 +1863,22 @@
     return IMAGE_FILE_EXTENSIONS.has(fileExtensionOf(name))
   }
 
+  function isVideoFileName(name) {
+    return VIDEO_FILE_EXTENSIONS.has(fileExtensionOf(name))
+  }
+
+  function isGifPreview(url, name) {
+    return fileExtensionOf(name || '') === 'gif'
+      || /\.gif(?:$|[?#])/iu.test(String(url || ''))
+      || /[?&]mediaType=image%2Fgif(?:&|$)/iu.test(String(url || ''))
+  }
+
+  function attachmentKindLabel(attachment) {
+    if (attachment.kind === 'image') return '图片'
+    if (isVideoFileName(attachment.name)) return '视频'
+    return fileExtensionOf(attachment.name).toUpperCase().slice(0, 8) || '文件'
+  }
+
   function isArchiveFileName(name) {
     const base = String(name).replace(/\\/gu, '/').split('/').pop() ?? ''
     return ARCHIVE_FILE_PATTERN.test(base)
@@ -1861,6 +1887,7 @@
   function filePreviewKind(name) {
     const ext = fileExtensionOf(name)
     if (IMAGE_FILE_EXTENSIONS.has(ext)) return 'image'
+    if (VIDEO_FILE_EXTENSIONS.has(ext)) return 'video'
     if (isArchiveFileName(name)) return 'archive'
     if (ext === 'html' || ext === 'htm') return 'html'
     if (ext === 'md' || ext === 'markdown') return 'markdown'
@@ -1918,34 +1945,141 @@
     imagePreviewImg.style.opacity = ''
     imagePreviewImg.style.animation = ''
   }
+  function cancelImagePreviewLoad() {
+    if (imagePreviewAbort) {
+      try { imagePreviewAbort.abort() } catch {}
+      imagePreviewAbort = null
+    }
+    imagePreviewLoadToken += 1
+    return imagePreviewLoadToken
+  }
+  function releaseImagePreviewBlob() {
+    if (!imagePreviewBlobUrl) return
+    URL.revokeObjectURL(imagePreviewBlobUrl)
+    imagePreviewBlobUrl = null
+  }
+  function setImagePreviewLoadingProgress({ label = '正在加载图片…', loaded = 0, total = null } = {}) {
+    const knownTotal = Number.isFinite(total) && total > 0
+    imagePreviewLoading.classList.toggle('indeterminate', !knownTotal)
+    imagePreviewLoadingLabel.textContent = label
+    if (!knownTotal) {
+      imagePreviewLoadingPercent.hidden = true
+      imagePreviewLoadingPercent.textContent = ''
+      imagePreviewProgress.removeAttribute('aria-valuenow')
+      imagePreviewProgress.setAttribute('aria-valuetext', '正在加载')
+      imagePreviewProgressFill.style.width = ''
+      return
+    }
+    const percent = Math.max(0, Math.min(100, Math.floor((loaded / total) * 100)))
+    imagePreviewLoadingPercent.hidden = false
+    imagePreviewLoadingPercent.textContent = `${percent}%`
+    imagePreviewProgress.setAttribute('aria-valuenow', String(percent))
+    imagePreviewProgress.removeAttribute('aria-valuetext')
+    imagePreviewProgressFill.style.width = `${percent}%`
+  }
+  function showImagePreviewLoading(label) {
+    imagePreviewLoading.hidden = false
+    setImagePreviewLoadingProgress({ label })
+  }
+  async function loadImagePreviewSource(preview) {
+    const { token, url } = preview
+    const stale = () => token !== imagePreviewLoadToken || imagePreview.hidden
+    if (/^(?:blob:|data:)/iu.test(url)) {
+      imagePreviewImg.src = url
+      return
+    }
+    const controller = new AbortController()
+    imagePreviewAbort = controller
+    try {
+      showImagePreviewLoading(preview.label)
+      const response = await fetch(url, { credentials: 'same-origin', signal: controller.signal })
+      if (response.status === 401) {
+        onAuthLost()
+        throw new Error('unauthorized')
+      }
+      if (!response.ok) throw new Error('图片读取失败')
+      const headerTotal = Number(response.headers.get('content-length'))
+      const total = Number.isFinite(headerTotal) && headerTotal > 0 ? headerTotal : null
+      let loaded = 0
+      const chunks = []
+      const reader = response.body && typeof response.body.getReader === 'function' ? response.body.getReader() : null
+      if (reader) {
+        for (;;) {
+          const { done, value } = await reader.read()
+          if (done) break
+          if (!value || value.byteLength === 0) continue
+          if (stale()) return
+          chunks.push(value)
+          loaded += value.byteLength
+          setImagePreviewLoadingProgress({ label: preview.label, loaded, total })
+        }
+      } else {
+        const buffer = await response.arrayBuffer()
+        if (stale()) return
+        loaded = buffer.byteLength
+        chunks.push(new Uint8Array(buffer))
+      }
+      if (stale()) return
+      setImagePreviewLoadingProgress({ label: preview.decodeLabel, loaded: total ?? loaded, total: total ?? loaded })
+      const blob = new Blob(chunks, { type: response.headers.get('content-type') ?? '' })
+      chunks.length = 0
+      releaseImagePreviewBlob()
+      const blobUrl = URL.createObjectURL(blob)
+      imagePreviewBlobUrl = blobUrl
+      imagePreviewImg.src = blobUrl
+    } catch (error) {
+      if (stale() || error?.name === 'AbortError') return
+      imagePreviewLoading.hidden = true
+      imagePreviewImg.hidden = true
+      imagePreviewStatus.hidden = false
+    } finally {
+      if (imagePreviewAbort === controller) imagePreviewAbort = null
+    }
+  }
   function openImagePreview(url, name) {
     if (!url) return
     clearTextSelection()
     if (!filePreview.hidden) closeFilePreview()
     stopImagePreviewClose()
+    const token = cancelImagePreviewLoad()
+    releaseImagePreviewBlob()
     resetImagePreviewState()
+    const gif = isGifPreview(url, name)
+    const label = gif ? '正在加载 GIF…' : '正在加载图片…'
     imagePreviewStatus.hidden = true
-    imagePreviewImg.hidden = false
-    imagePreviewImg.src = url
+    imagePreviewBadge.hidden = !gif
+    imagePreviewImg.hidden = true
+    imagePreviewImg.removeAttribute('src')
+    imagePreviewImg.dataset.sourceUrl = url
     imagePreviewImg.alt = name || '图片'
     imagePreviewImg.title = name || ''
     imagePreview.hidden = false
     syncPreviewScrollLock()
     imagePreviewClose.focus({ preventScroll: true })
+    void loadImagePreviewSource({
+      token, url, name, label,
+      decodeLabel: gif ? '正在解码 GIF…' : '正在解码图片…',
+    })
   }
   function finishImagePreviewClose() {
     stopImagePreviewClose()
+    cancelImagePreviewLoad()
+    releaseImagePreviewBlob()
     resetImagePreviewState()
     imagePreview.hidden = true
-    imagePreviewImg.hidden = false
+    imagePreviewImg.hidden = true
     imagePreviewImg.removeAttribute('src')
     imagePreviewImg.alt = ''
     imagePreviewImg.title = ''
+    imagePreviewImg.dataset.sourceUrl = ''
+    imagePreviewBadge.hidden = true
+    imagePreviewLoading.hidden = true
     imagePreviewStatus.hidden = true
     syncPreviewScrollLock()
   }
   function closeImagePreview({ immediate = false } = {}) {
     if (imagePreview.hidden) return
+    cancelImagePreviewLoad()
     if (immediate || !motionEnabled()) {
       finishImagePreviewClose()
       return
@@ -2560,8 +2694,10 @@
   function initialFilePreviewProgress(kind) {
     return {
       label: kind === 'office' ? '正在转换 Office 文档…'
-        : (kind === 'pdf' ? '正在渲染 PDF…' : (kind === 'archive' ? '正在读取压缩包…' : '正在读取文件…')),
-      loaded: 0, total: null, indeterminate: kind === 'office' || kind === 'pdf' || kind === 'archive',
+        : (kind === 'pdf' ? '正在渲染 PDF…'
+          : (kind === 'archive' ? '正在读取压缩包…' : (kind === 'video' ? '正在加载视频…' : '正在读取文件…'))),
+      loaded: 0, total: null,
+      indeterminate: kind === 'office' || kind === 'pdf' || kind === 'archive' || kind === 'video',
     }
   }
 
@@ -2987,12 +3123,13 @@
 
   function archiveEntryPreviewable(entry) {
     if (entry.dir || entry.encrypted || entry.link || entry.unsupportedCompression) return false
-    return ['text', 'markdown', 'html', 'image', 'pdf', 'office'].includes(filePreviewKind(entry.name || entry.path || ''))
+    return ['text', 'markdown', 'html', 'image', 'video', 'pdf', 'office'].includes(filePreviewKind(entry.name || entry.path || ''))
   }
 
   function archiveEntryBadge(entry, kind) {
     if (entry.dir) return 'DIR'
-    if (kind === 'image') return 'IMG'
+    if (kind === 'image') return fileExtensionOf(entry.name || entry.path || '') === 'gif' ? 'GIF' : 'IMG'
+    if (kind === 'video') return 'VIDEO'
     if (kind === 'pdf') return 'PDF'
     if (kind === 'markdown') return 'MD'
     if (kind === 'html') return 'HTML'
@@ -3150,7 +3287,7 @@
   function openArchiveEntry(preview, entry) {
     if (!preview || !entry || filePreviewState !== preview) return
     const kind = filePreviewKind(entry.name || entry.path || '')
-    if (!['text', 'markdown', 'html', 'image', 'pdf', 'office'].includes(kind)) return
+    if (!['text', 'markdown', 'html', 'image', 'video', 'pdf', 'office'].includes(kind)) return
     preview.archiveScrollTop = filePreviewBody.scrollTop
     const child = createFilePreviewState({
       url: archiveEntryUrl(preview, entry.index),
@@ -3166,6 +3303,32 @@
     updateFilePreviewChrome(child)
     filePreviewBody.replaceChildren(filePreviewLoading(child.progress))
     renderFilePreview()
+  }
+
+  function renderVideoPreview(preview) {
+    const wrap = el('div', 'file-preview-video-wrap')
+    const video = document.createElement('video')
+    video.className = 'file-preview-video'
+    video.controls = true
+    video.playsInline = true
+    video.setAttribute('playsinline', '')
+    video.preload = 'metadata'
+    video.setAttribute('aria-label', `${preview.name} 视频预览`)
+    const loading = filePreviewLoading({
+      label: '正在加载视频…', loaded: 0, total: null, indeterminate: true,
+    })
+    loading.classList.add('file-preview-frame-loading')
+    const clearLoading = () => { loading.remove() }
+    video.addEventListener('loadedmetadata', clearLoading, { once: true })
+    video.addEventListener('loadeddata', clearLoading, { once: true })
+    video.addEventListener('error', () => {
+      if (filePreviewState !== preview) return
+      wrap.replaceChildren(filePreviewNotice('浏览器无法播放此视频格式，可下载查看'))
+    }, { once: true })
+    video.src = preview.url
+    wrap.append(video, loading)
+    preview.mediaNode = video
+    filePreviewBody.replaceChildren(wrap)
   }
 
   function renderFilePreview() {
@@ -3190,6 +3353,11 @@
     if (preview.kind === 'archive') {
       filePreviewToggle.hidden = true
       renderArchivePreview(preview)
+      return
+    }
+    if (preview.kind === 'video') {
+      filePreviewToggle.hidden = preview.returnTo === null
+      renderVideoPreview(preview)
       return
     }
     if (preview.kind === 'image') {
@@ -3308,6 +3476,7 @@
       documentStarted: false, documentNode: null, documentPages: new Map(), documentQueue: [],
       documentLoading: false, documentObserver: null, documentAbort: null, pageBlobs: [], pageCount: null,
       archiveState: null, archiveAbort: null, archiveScrollTop: 0, archiveNode: null,
+      mediaNode: null,
       downloadName, archiveEntry, returnTo,
     }
     if (kind === 'binary' && bytes > 0 && bytes <= 1024 * 1024) {
@@ -3343,6 +3512,12 @@
     if (preview.documentAbort) preview.documentAbort.abort()
     if (preview.documentObserver) preview.documentObserver.disconnect()
     if (preview.archiveAbort) preview.archiveAbort.abort()
+    if (preview.mediaNode) {
+      try { preview.mediaNode.pause() } catch {}
+      preview.mediaNode.removeAttribute('src')
+      try { preview.mediaNode.load() } catch {}
+      preview.mediaNode = null
+    }
     if (preview.blobUrl) {
       URL.revokeObjectURL(preview.blobUrl)
       preview.blobUrl = null
@@ -4844,9 +5019,7 @@
                 continue
               }
             }
-            const kindLabel = attachment.kind === 'image'
-              ? '图片'
-              : (fileExtensionOf(attachment.name).toUpperCase().slice(0, 8) || '文件')
+            const kindLabel = attachmentKindLabel(attachment)
             const clickable = attachment.kind === 'file' && attachment.attachment
             const chip = clickable ? el('button', 'inbox-attachment inbox-file') : el('span', 'inbox-attachment')
             if (clickable) {
@@ -5528,9 +5701,7 @@
               continue
             }
           }
-          const kindLabel = attachment.kind === 'image'
-            ? '图片'
-            : (fileExtensionOf(attachment.name).toUpperCase().slice(0, 8) || '文件')
+          const kindLabel = attachmentKindLabel(attachment)
           const clickable = attachment.kind === 'file' && attachment.attachment
           const chip = clickable ? el('button', 'sent-attachment sent-file') : el('span', 'sent-attachment')
           if (clickable) {
@@ -6920,11 +7091,14 @@
     if (event.target === imagePreview) closeImagePreview()
   })
   imagePreviewImg.addEventListener('load', () => {
+    if (imagePreview.hidden) return
     imagePreviewImg.hidden = false
+    imagePreviewLoading.hidden = true
     imagePreviewStatus.hidden = true
   })
   imagePreviewImg.addEventListener('error', () => {
     if (imagePreview.hidden) return
+    imagePreviewLoading.hidden = true
     imagePreviewImg.hidden = true
     imagePreviewStatus.hidden = false
   })

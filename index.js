@@ -212,6 +212,13 @@ const FILE_IMAGE_TYPES = new Map([
   ['gif', 'image/gif'], ['svg', 'image/svg+xml'], ['bmp', 'image/bmp'], ['ico', 'image/x-icon'],
   ['avif', 'image/avif'],
 ])
+// Browser-playable video containers. Other formats still download normally and
+// show a clear fallback in the remote viewer if the browser cannot decode them.
+const FILE_VIDEO_TYPES = new Map([
+  ['mp4', 'video/mp4'], ['m4v', 'video/mp4'], ['webm', 'video/webm'],
+  ['mov', 'video/quicktime'], ['ogv', 'video/ogg'], ['ogg', 'video/ogg'],
+  ['3gp', 'video/3gpp'],
+])
 const FILE_TEXT_TYPES = new Map([
   ['html', 'text/html; charset=utf-8'], ['htm', 'text/html; charset=utf-8'],
   ['js', 'text/plain; charset=utf-8'], ['mjs', 'text/plain; charset=utf-8'], ['cjs', 'text/plain; charset=utf-8'],
@@ -235,7 +242,95 @@ function fileExtension(name) {
 }
 function fileMimeType(name) {
   const ext = fileExtension(name)
-  return FILE_IMAGE_TYPES.get(ext) ?? FILE_TEXT_TYPES.get(ext) ?? 'application/octet-stream'
+  return FILE_IMAGE_TYPES.get(ext) ?? FILE_VIDEO_TYPES.get(ext)
+    ?? FILE_TEXT_TYPES.get(ext) ?? 'application/octet-stream'
+}
+
+/**
+ * Parse a single HTTP byte range against a known resource size.
+ * Returns null when the header should be ignored (absent, malformed or
+ * multi-range), `{ unsatisfiable: true }` for an out-of-bounds range, or the
+ * inclusive start/end coordinates.
+ */
+function parseByteRange(value, size) {
+  if (typeof value !== 'string' || value.trim() === '' || !Number.isFinite(size) || size < 0) return null
+  const match = /^bytes=(\d*)-(\d*)$/u.exec(value.trim())
+  if (!match) return null
+  const rawStart = match[1]
+  const rawEnd = match[2]
+  if (rawStart === '' && rawEnd === '') return null
+  let start
+  let end
+  if (rawStart === '') {
+    const suffix = Number(rawEnd)
+    if (!Number.isSafeInteger(suffix) || suffix <= 0) return { unsatisfiable: true }
+    start = Math.max(0, size - suffix)
+    end = size - 1
+  } else {
+    start = Number(rawStart)
+    if (!Number.isSafeInteger(start)) return { unsatisfiable: true }
+    if (rawEnd === '') {
+      end = size - 1
+    } else {
+      end = Number(rawEnd)
+      if (!Number.isSafeInteger(end)) return { unsatisfiable: true }
+      if (end < start) return null
+    }
+    if (start >= size) return { unsatisfiable: true }
+    end = Math.min(end, size - 1)
+  }
+  if (size === 0 || start > end) return { unsatisfiable: true }
+  return { start, end, unsatisfiable: false }
+}
+
+function sendRangeNotSatisfiable(res, size, mediaType) {
+  res.writeHead(416, {
+    'content-type': mediaType,
+    'content-range': `bytes */${size}`,
+    'accept-ranges': 'bytes',
+    'cache-control': 'private, no-store',
+    'x-content-type-options': 'nosniff',
+  })
+  res.end()
+}
+
+function byteRangeHeaders(baseHeaders, range, size) {
+  if (!range) return { status: 200, headers: { ...baseHeaders, 'accept-ranges': 'bytes' } }
+  return {
+    status: 206,
+    headers: {
+      ...baseHeaders,
+      'accept-ranges': 'bytes',
+      'content-range': `bytes ${range.start}-${range.end}/${size}`,
+      'content-length': range.end - range.start + 1,
+    },
+  }
+}
+
+async function streamStoreRange(store, ref, res, signal, start, end) {
+  let offset = 0
+  let remaining = end - start + 1
+  for await (const chunk of store.readFileStream(ref, signal)) {
+    if (signal.aborted || res.destroyed) break
+    if (!chunk || chunk.byteLength === 0) continue
+    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+    const chunkStart = offset
+    offset += buffer.byteLength
+    if (offset <= start) continue
+    const from = Math.max(0, start - chunkStart)
+    const piece = buffer.subarray(from, from + remaining)
+    if (piece.byteLength === 0) continue
+    remaining -= piece.byteLength
+    if (!res.write(piece)) {
+      await new Promise((resolve) => {
+        const wake = () => { res.off('drain', wake); res.off('close', wake); resolve() }
+        res.once('drain', wake)
+        res.once('close', wake)
+      })
+    }
+    if (remaining <= 0) break
+  }
+  if (!res.destroyed) res.end()
 }
 
 /** Detect an image MIME type from its magic bytes; returns null for anything unsupported. */
@@ -5090,21 +5185,26 @@ Write-Output 'ok'`
     res.on('close', () => { if (!res.writableEnded) ac.abort() })
     try {
       const mediaType = fileMimeType(name)
-      const headers = {
+      const range = parseByteRange(req.headers.range, bytes)
+      if (range?.unsatisfiable) {
+        sendRangeNotSatisfiable(res, bytes, mediaType)
+        return
+      }
+      const baseHeaders = {
         'content-type': mediaType,
         'content-length': bytes,
         'cache-control': 'private, max-age=3600',
         'x-content-type-options': 'nosniff',
       }
       if (mediaType === 'text/html; charset=utf-8' || mediaType === 'image/svg+xml') {
-        headers['content-security-policy'] = 'sandbox'
+        baseHeaders['content-security-policy'] = 'sandbox'
       }
-      res.writeHead(200, headers)
-      for await (const chunk of store.readFileStream({ attachmentId, name, bytes }, ac.signal)) {
-        if (ac.signal.aborted || res.destroyed) break
-        if (!res.write(chunk)) await new Promise((resolve) => res.once('drain', resolve))
-      }
-      if (!res.destroyed) res.end()
+      const { status, headers } = byteRangeHeaders(baseHeaders, range, bytes)
+      res.writeHead(status, headers)
+      await streamStoreRange(
+        store, { attachmentId, name, bytes }, res, ac.signal,
+        range ? range.start : 0, range ? range.end : bytes - 1,
+      )
     } catch (error) {
       if (ac.signal.aborted || res.writableEnded) return
       if (res.headersSent) {
@@ -5206,21 +5306,35 @@ Write-Output 'ok'`
   async function sessionReferenceFile(req, res, sessionId, url) {
     const info = await resolveSessionReference(sessionId, url.searchParams.get('path'))
     const mediaType = fileMimeType(info.name)
-    const headers = {
+    const size = info.stat.size
+    const range = parseByteRange(req.headers.range, size)
+    if (range?.unsatisfiable) {
+      sendRangeNotSatisfiable(res, size, mediaType)
+      return
+    }
+    const baseHeaders = {
       'content-type': mediaType,
-      'content-length': info.stat.size,
+      'content-length': size,
       'cache-control': 'private, no-store',
       'x-content-type-options': 'nosniff',
       'referrer-policy': 'no-referrer',
     }
     if (mediaType === 'text/html; charset=utf-8' || mediaType === 'image/svg+xml') {
-      headers['content-security-policy'] = 'sandbox'
+      baseHeaders['content-security-policy'] = 'sandbox'
     }
+    const { status, headers } = byteRangeHeaders(baseHeaders, range, size)
     const ac = new AbortController()
     res.on('close', () => { if (!res.writableEnded) ac.abort() })
-    res.writeHead(200, headers)
+    res.writeHead(status, headers)
+    if (size === 0) {
+      res.end()
+      return
+    }
     try {
-      await pipeline(createReadStream(info.filePath), res, { signal: ac.signal })
+      await pipeline(createReadStream(info.filePath, {
+        start: range ? range.start : 0,
+        end: range ? range.end : size - 1,
+      }), res, { signal: ac.signal })
     } catch (error) {
       if (!ac.signal.aborted) ctx.logger.warn(`lan-remote: stream file reference failed: ${error?.message ?? error}`)
       if (!res.destroyed) res.destroy()
@@ -5653,17 +5767,23 @@ Write-Output 'ok'`
       const data = extractArchiveEntry(archive, index, { maxBytes: ARCHIVE_MAX_ENTRY_BYTES })
       if (ac.signal.aborted || res.writableEnded) return
       const mediaType = fileMimeType(entry.path)
-      const headers = {
+      const range = parseByteRange(req.headers.range, data.byteLength)
+      if (range?.unsatisfiable) {
+        sendRangeNotSatisfiable(res, data.byteLength, mediaType)
+        return
+      }
+      const baseHeaders = {
         'content-type': mediaType,
         'content-length': data.byteLength,
         'cache-control': 'private, no-store',
         'x-content-type-options': 'nosniff',
       }
       if (mediaType === 'text/html; charset=utf-8' || mediaType === 'image/svg+xml') {
-        headers['content-security-policy'] = 'sandbox'
+        baseHeaders['content-security-policy'] = 'sandbox'
       }
-      res.writeHead(200, headers)
-      res.end(data)
+      const { status, headers } = byteRangeHeaders(baseHeaders, range, data.byteLength)
+      res.writeHead(status, headers)
+      res.end(range ? data.subarray(range.start, range.end + 1) : data)
     } catch (error) {
       if (ac.signal.aborted || res.writableEnded) return
       sendArchiveError(res, error)

@@ -2,6 +2,12 @@
 
 All notable changes to DshLink are documented in this file.
 
+## [Unreleased]
+
+### Added
+
+- Remote GIF and video previews. GIFs animate in image/file attachments, workspace references and archive entries, with a `GIF` badge in the full-screen viewer. Large GIFs now show a loading progress bar with percentage (indeterminate when the size is unknown) and a decode stage before playback, stream through `fetch` into an in-memory Blob, and abort/revoke the Blob when the viewer closes or switches images. Browser-playable video files (MP4/M4V, WebM, MOV, OGV/OGG, 3GP) open in an HTML5 video preview with native controls in the same three places; unsupported codecs show a download fallback. The `file`, `reference-file` and `archive-entry` endpoints now support single-range HTTP `Range` requests (`206`/`416`) for on-demand streaming and seeking.
+
 ## [1.0.4] — 2026-12-22
 
 ### Added
